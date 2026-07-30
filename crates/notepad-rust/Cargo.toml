@@ -1,0 +1,70 @@
+[package]
+name = "notepad-rust"
+version.workspace = true
+edition.workspace = true
+authors.workspace = true
+license.workspace = true
+description = "A fast, native text editor with syntax highlighting"
+
+[[bin]]
+name = "notepad-rust"
+path = "src/main.rs"
+
+[dependencies]
+# Workspace crates
+nr-core = { path = "../nr-core" }
+nr-theme = { path = "../nr-theme" }
+nr-config = { path = "../nr-config" }
+nr-search = { path = "../nr-search" }
+nr-format = { path = "../nr-format" }
+
+# egui immediate-mode GUI framework
+eframe = { version = "0.24", features = ["default"] }
+egui = "0.24"
+
+# COSMIC Text for font rendering and text layout
+cosmic-text = "0.11"
+
+# Fontdue for glyph rasterization
+fontdue = "0.8"
+
+# Image loading for icons
+image = { version = "0.24", default-features = false, features = ["png"] }
+
+# Error handling
+anyhow.workspace = true
+
+# Serialization
+serde.workspace = true
+toml.workspace = true
+
+# Async runtime
+tokio.workspace = true
+
+# Logging
+tracing.workspace = true
+tracing-subscriber.workspace = true
+
+# Platform directories
+dirs.workspace = true
+
+# Clipboard
+arboard = "3.3"
+
+# File dialog
+rfd = "0.12"
+
+# Walk directory for project search
+walkdir = "2.4"
+
+# winapi features required by eframe and runtime check
+winapi = { version = "0.3", features = ["winuser", "windef", "libloaderapi"] }
+
+# Ignore patterns (.gitignore)
+ignore = "0.4"
+
+# Time
+chrono.workspace = true
+
+[build-dependencies]
+# (empty — static_vcruntime removed; VCRuntime is now dynamically linked)

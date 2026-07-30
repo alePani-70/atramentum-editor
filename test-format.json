@@ -1,0 +1,1 @@
+{"name":"NotepadRust","version":"0.1.0","features":{"formatter":true,"languages":["json","xml","html"]},"settings":{"indent":4,"useTabs":false},"authors":[{"name":"Alice","role":"lead"},{"name":"Bob","role":"contributor"}],"metadata":{"created":"2026-06-22","tags":["editor","rust","egui"]}}

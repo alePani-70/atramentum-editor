@@ -1,0 +1,17 @@
+[package]
+name = "nr-core"
+version.workspace = true
+edition.workspace = true
+authors.workspace = true
+license.workspace = true
+
+[dependencies]
+# Rope data structure for efficient text storage and manipulation
+ropey = "1.6"
+
+# Serialization for session persistence
+serde.workspace = true
+
+[dev-dependencies]
+# Property-based testing
+proptest = "1.4"

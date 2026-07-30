@@ -1,0 +1,1766 @@
+//! Main application state and UI composition
+//!
+//! NotepadRustApp is the central struct that manages all editor state
+//! and coordinates between UI components. It implements egui's App trait.
+
+use eframe::egui;
+use nr_config::ConfigManager;
+use nr_core::{Document, DocumentId};
+use nr_theme::ThemeManager;
+use std::collections::{HashMap, HashSet, VecDeque};
+use std::path::PathBuf;
+
+use crate::icons::Icons;
+
+/// Sidebar panel types
+#[derive(Debug, Clone, PartialEq)]
+pub enum SidebarPanel {
+    Explorer,
+    Search,
+    Outline,
+}
+
+/// Entry in the folder tree
+#[derive(Debug, Clone)]
+pub struct TreeEntry {
+    pub path: PathBuf,
+    pub name: String,
+    pub is_dir: bool,
+}
+
+/// A search result in find-in-files
+#[derive(Debug, Clone)]
+pub struct SearchResultItem {
+    pub file_path: PathBuf,
+    pub file_name: String,
+    pub line: usize,
+    pub column: usize,
+    pub line_content: String,
+}
+
+/// Write bytes to a file atomically: write to a temporary sibling file first,
+/// then rename over the target so a crash mid-write can't corrupt the file.
+fn write_file_atomic(path: &std::path::Path, bytes: &[u8]) -> std::io::Result<()> {
+    let mut tmp = path.to_path_buf();
+    let tmp_ext = path
+        .extension()
+        .and_then(|e| e.to_str())
+        .map(|e| format!("{}.tmp", e))
+        .unwrap_or_else(|| "tmp".to_string());
+    tmp.set_extension(tmp_ext);
+    std::fs::write(&tmp, bytes)?;
+    std::fs::rename(&tmp, path)?;
+    Ok(())
+}
+
+/// The main application state
+pub struct NotepadRustApp {
+    /// Open documents by ID
+    pub documents: HashMap<DocumentId, Document>,
+    /// Document tab order
+    pub tab_order: Vec<DocumentId>,
+    /// Currently active document
+    pub active_doc: Option<DocumentId>,
+    /// Theme manager
+    pub theme_manager: ThemeManager,
+    /// Configuration manager
+    pub config: ConfigManager,
+    /// Sidebar visibility
+    pub sidebar_visible: bool,
+    /// Active sidebar panel
+    pub sidebar_panel: SidebarPanel,
+    /// Sidebar width
+    pub sidebar_width: f32,
+    /// Show find/replace bar
+    pub find_visible: bool,
+    /// Find query
+    pub find_query: String,
+    /// Replace query
+    pub replace_query: String,
+    /// History of find queries, newest first
+    pub find_history: Vec<String>,
+    /// Current index when recalling a previous find query
+    pub find_history_index: Option<usize>,
+    /// Go to line dialog
+    pub goto_line_visible: bool,
+    /// Go to line input
+    pub goto_line_input: String,
+    /// About dialog
+    pub about_visible: bool,
+    /// Preferences dialog
+    pub preferences_visible: bool,
+    /// New file counter for untitled documents
+    untitled_counter: u32,
+    /// Font size for editor
+    pub font_size: f32,
+    /// Clipboard for copy/paste (internal since we can't always use system clipboard)
+    pub internal_clipboard: String,
+    /// Status message
+    pub status_message: String,
+    /// Status message timeout
+    status_timeout: f64,
+    /// Whether toolbar is visible
+    pub toolbar_visible: bool,
+    /// Show minimap
+    pub show_minimap: bool,
+    /// Show line numbers
+    pub show_line_numbers: bool,
+    /// Show status bar
+    pub show_status_bar: bool,
+    /// Current line highlight
+    pub highlight_current_line: bool,
+    /// Word wrap
+    pub word_wrap: bool,
+    /// Toolbar icon textures (loaded from ./icons/)
+    pub icons: Option<Icons>,
+    /// Opened folder/workspace
+    pub opened_folder: Option<PathBuf>,
+    /// Folder tree entries by parent path
+    pub folder_entries: HashMap<PathBuf, Vec<TreeEntry>>,
+    /// Expanded folders in the tree
+    pub expanded_folders: HashSet<PathBuf>,
+    /// Search file extensions filter (comma-separated)
+    pub search_extensions: String,
+    /// Find-in-files search results
+    pub search_results: Vec<SearchResultItem>,
+    /// Show find-in-files dialog
+    pub find_in_files_visible: bool,
+    /// Case-sensitive find (default false = case-insensitive)
+    pub find_case_sensitive: bool,
+    /// Cursor position when the find bar was opened — live typing searches from here
+    pub find_origin: usize,
+    /// Find bar was just shown (for one-time focus)
+    pub find_bar_just_shown: bool,
+    /// Editor had focus last frame (for focus reclamation)
+    pub editor_had_focus: bool,
+    /// Last time the cursor was active (typing or moving) — used to pause blinking
+    pub cursor_last_active: f64,
+    /// Close confirmation dialog visible
+    pub close_confirm_visible: bool,
+    /// Document pending close confirmation
+    pub close_confirm_doc: Option<DocumentId>,
+    /// Document formatter registry
+    pub format_registry: nr_format::FormatRegistry,
+    /// Filter query for the folder tree (type-to-filter)
+    pub folder_filter_query: String,
+    /// Cached paths matching the current folder filter query
+    pub folder_filter_cache: Vec<PathBuf>,
+    /// Signal the editor to scroll to the cursor on the next frame (set by find_next/find_previous)
+    pub scroll_to_cursor: bool,
+    /// Cached syntax highlighter (rebuilt when the theme changes)
+    pub highlighter: Option<crate::syntax_highlighter::SyntaxHighlighter>,
+    /// Theme the cached highlighter was built from
+    pub highlighter_theme: String,
+    /// Cache for Document::max_line_chars, keyed by (document, revision)
+    pub max_line_cache: Option<(DocumentId, usize, usize)>,
+    /// Theme whose style was last applied to egui (avoids re-applying every frame)
+    applied_theme_name: String,
+    /// Theme active before the preferences dialog changed it (for Cancel revert)
+    pub prefs_theme_backup: Option<String>,
+    /// A window close was requested while documents had unsaved changes
+    quit_pending: bool,
+    /// Close All was interrupted by a modified document; resume after the prompt
+    close_all_pending: bool,
+    /// Documents queued for a "file changed on disk" prompt
+    reload_pending: VecDeque<DocumentId>,
+    /// Document currently shown in the reload prompt
+    pub reload_confirm_doc: Option<DocumentId>,
+    /// Documents whose external deletion the user chose to keep in the editor
+    deleted_ignored: HashSet<DocumentId>,
+    /// Last time open files were polled for external changes
+    last_file_check: std::time::Instant,
+    /// Window focus state last frame (to re-check files when focus is regained)
+    window_had_focus: bool,
+}
+
+impl NotepadRustApp {
+    /// Create a new application instance
+    pub fn new(_cc: &eframe::CreationContext<'_>, initial_files: Vec<PathBuf>) -> Self {
+        let theme_manager = ThemeManager::new();
+        let config = ConfigManager::new();
+
+        // Apply settings from config
+        let font_size = config.settings.editor.font_size;
+        let sidebar_visible = config.session.sidebar_visible;
+        let sidebar_width = config.session.sidebar_width;
+        let toolbar_visible = config.settings.ui.show_toolbar;
+        let show_minimap = config.settings.editor.minimap;
+        let show_line_numbers = config.settings.editor.line_numbers;
+        let show_status_bar = config.settings.ui.show_status_bar;
+        let highlight_current_line = config.settings.editor.highlight_current_line;
+        let word_wrap = config.settings.editor.word_wrap != "off";
+
+        // Try to set active theme from config
+        let mut tm = theme_manager;
+        let _ = tm.set_active(&config.settings.theme.name);
+
+        let mut app = Self {
+            documents: HashMap::new(),
+            tab_order: Vec::new(),
+            active_doc: None,
+            theme_manager: tm,
+            config,
+            sidebar_visible,
+            sidebar_panel: SidebarPanel::Explorer,
+            sidebar_width,
+            find_visible: false,
+            find_query: String::new(),
+            replace_query: String::new(),
+            find_history: Vec::new(),
+            find_history_index: None,
+            goto_line_visible: false,
+            goto_line_input: String::new(),
+            about_visible: false,
+            preferences_visible: false,
+            untitled_counter: 1,
+            font_size,
+            internal_clipboard: String::new(),
+            status_message: "Ready".to_string(),
+            status_timeout: 0.0,
+            toolbar_visible,
+            show_minimap,
+            show_line_numbers,
+            show_status_bar,
+            highlight_current_line,
+            word_wrap,
+            icons: Some(Icons::load_embedded(&_cc.egui_ctx)),
+            opened_folder: None,
+            folder_entries: HashMap::new(),
+            expanded_folders: HashSet::new(),
+            search_extensions: "*".to_string(),
+            search_results: Vec::new(),
+            find_in_files_visible: false,
+            find_case_sensitive: false,
+            find_origin: 0,
+            find_bar_just_shown: false,
+            editor_had_focus: false,
+            cursor_last_active: 0.0,
+            close_confirm_visible: false,
+            close_confirm_doc: None,
+            format_registry: nr_format::FormatRegistry::with_builtins(),
+            folder_filter_query: String::new(),
+            folder_filter_cache: Vec::new(),
+            scroll_to_cursor: false,
+            highlighter: None,
+            highlighter_theme: String::new(),
+            max_line_cache: None,
+            applied_theme_name: String::new(),
+            prefs_theme_backup: None,
+            quit_pending: false,
+            close_all_pending: false,
+            reload_pending: VecDeque::new(),
+            reload_confirm_doc: None,
+            deleted_ignored: HashSet::new(),
+            last_file_check: std::time::Instant::now(),
+            window_had_focus: true,
+        };
+
+        // Create initial empty document
+        app.new_document();
+        let initial_doc_id = app.active_doc;
+
+        // Restore open documents from session
+        let session_docs = app.config.session.open_documents.clone();
+        let mut restored_ids = Vec::new();
+        for doc_state in &session_docs {
+            if doc_state.path.is_empty() {
+                continue;
+            }
+            let path = PathBuf::from(&doc_state.path);
+            if path.exists() {
+                if let Some(id) = app.open_file_path(path) {
+                    if let Some(doc) = app.documents.get_mut(&id) {
+                        if !doc_state.language_id.is_empty() {
+                            doc.language_id = Some(doc_state.language_id.clone());
+                        }
+                        let cursor_pos = doc_state.cursor_position.min(doc.len());
+                        doc.set_selections(vec![nr_core::Selection::at(cursor_pos)]);
+                    }
+                    restored_ids.push(id);
+                }
+            }
+        }
+
+        if !restored_ids.is_empty() {
+            // Close the initial untitled document since we restored real files
+            if let Some(id) = initial_doc_id {
+                app.force_close_tab(id);
+            }
+            let active_idx = app
+                .config
+                .session
+                .active_document
+                .min(restored_ids.len() - 1);
+            app.set_active_document(restored_ids[active_idx]);
+        }
+
+        // Open any files passed on the command line (e.g. from Windows
+        // Explorer "Open With" or drag-and-drop onto the executable).
+        let mut arg_ids = Vec::new();
+        for path in initial_files {
+            if let Some(id) = app.open_file_path(path) {
+                arg_ids.push(id);
+            }
+        }
+        if !arg_ids.is_empty() {
+            // Close the initial untitled document if it is still open.
+            if let Some(id) = initial_doc_id {
+                if app.documents.contains_key(&id) {
+                    app.force_close_tab(id);
+                }
+            }
+            // Activate the last file that was opened from the command line.
+            app.set_active_document(*arg_ids.last().unwrap());
+        }
+
+        // Restore sidebar panel
+        app.sidebar_panel = match app.config.session.active_sidebar_panel.as_str() {
+            "search" => SidebarPanel::Search,
+            "outline" => SidebarPanel::Outline,
+            _ => SidebarPanel::Explorer,
+        };
+
+        // Restore opened folder
+        if !app.config.session.opened_folder.is_empty() {
+            let folder_path = PathBuf::from(&app.config.session.opened_folder);
+            if folder_path.exists() {
+                app.open_folder(folder_path);
+            }
+        }
+
+        // Restore search extensions
+        if !app.config.session.search_extensions.is_empty() {
+            app.search_extensions = app.config.session.search_extensions.clone();
+        }
+
+        app
+    }
+
+    /// Add a file path to the recent files list
+    fn add_to_recent_files(&mut self, path: &std::path::Path) {
+        let path_str = path.to_string_lossy().to_string();
+        // Remove if already exists
+        self.config.session.recent_files.retain(|p| p != &path_str);
+        // Add to front
+        self.config.session.recent_files.insert(0, path_str);
+        // Keep only last 15
+        self.config.session.recent_files.truncate(15);
+    }
+
+    /// Create a new untitled document
+    pub fn new_document(&mut self) {
+        let mut doc = Document::new();
+        doc.title = format!("Untitled-{}", self.untitled_counter);
+        self.untitled_counter += 1;
+        // Apply global editor settings
+        doc.settings.use_spaces = self.config.settings.editor.use_spaces;
+        doc.settings.tab_size = self.config.settings.editor.tab_size;
+
+        let id = doc.id;
+        self.documents.insert(id, doc);
+        self.tab_order.push(id);
+        self.active_doc = Some(id);
+
+        self.set_status("New document created");
+    }
+
+    /// Open a file dialog and load the selected file
+    pub fn open_file(&mut self) {
+        if let Some(path) = rfd::FileDialog::new().pick_file() {
+            self.open_file_path(path);
+        }
+    }
+
+    /// Open a specific file path, returning the document ID
+    pub fn open_file_path(&mut self, path: PathBuf) -> Option<DocumentId> {
+        // Canonicalize so that paths from different sources (session vs. CLI) compare equal.
+        let path = std::fs::canonicalize(&path).unwrap_or(path);
+
+        // If the file is already open, just switch to its tab.
+        // Compare case-insensitively because Windows paths are case-insensitive.
+        let path_lower = path.to_string_lossy().to_lowercase();
+        if let Some(existing_id) = self
+            .documents
+            .values()
+            .find(|d| {
+                d.path
+                    .as_ref()
+                    .map(|p| p.to_string_lossy().to_lowercase() == path_lower)
+                    .unwrap_or(false)
+            })
+            .map(|d| d.id)
+        {
+            self.set_active_document(existing_id);
+            return Some(existing_id);
+        }
+
+        match std::fs::read(&path) {
+            Ok(bytes) => {
+                let encoding = nr_core::EncodingDetector::detect(&bytes);
+                let content = encoding
+                    .decode_to_utf8(&bytes)
+                    .unwrap_or_else(|| String::from_utf8_lossy(&bytes).into_owned());
+                let mut doc = Document::from_text(&content, Some(path.clone()));
+                doc.encoding = encoding;
+                doc.disk_modified = std::fs::metadata(&path).and_then(|m| m.modified()).ok();
+                // Apply global editor settings
+                doc.settings.use_spaces = self.config.settings.editor.use_spaces;
+                doc.settings.tab_size = self.config.settings.editor.tab_size;
+                let id = doc.id;
+                self.documents.insert(id, doc);
+                self.tab_order.push(id);
+                self.active_doc = Some(id);
+                self.add_to_recent_files(&path);
+                self.set_status(&format!("Opened: {}", self.documents[&id].title));
+                Some(id)
+            }
+            Err(e) => {
+                self.set_status(&format!("Error opening file: {}", e));
+                None
+            }
+        }
+    }
+
+    /// Open a folder dialog and set it as workspace
+    pub fn open_folder_dialog(&mut self) {
+        if let Some(folder) = rfd::FileDialog::new().pick_folder() {
+            self.open_folder(folder);
+        }
+    }
+
+    /// Open a specific folder as workspace
+    pub fn open_folder(&mut self, path: PathBuf) {
+        self.opened_folder = Some(path.clone());
+        self.folder_entries.clear();
+        self.expanded_folders.clear();
+        self.search_results.clear();
+        self.folder_filter_query.clear();
+        self.folder_filter_cache.clear();
+        self.expanded_folders.insert(path.clone());
+        self.load_folder_entries(&path);
+        self.set_status(&format!("Opened folder: {}", path.display()));
+    }
+
+    /// Load directory entries for a given path
+    pub(crate) fn load_folder_entries(&mut self, path: &PathBuf) {
+        let mut entries = Vec::new();
+        if let Ok(reader) = std::fs::read_dir(path) {
+            for entry in reader.flatten() {
+                let file_type = entry.file_type();
+                let is_dir = file_type.as_ref().map(|ft| ft.is_dir()).unwrap_or(false);
+                let name = entry.file_name().to_string_lossy().to_string();
+                // Skip hidden files/folders
+                if name.starts_with('.') {
+                    continue;
+                }
+                entries.push(TreeEntry {
+                    path: entry.path(),
+                    name,
+                    is_dir,
+                });
+            }
+        }
+        // Sort directories first, then alphabetically case-insensitive
+        entries.sort_by(|a, b| match (a.is_dir, b.is_dir) {
+            (true, false) => std::cmp::Ordering::Less,
+            (false, true) => std::cmp::Ordering::Greater,
+            _ => a.name.to_lowercase().cmp(&b.name.to_lowercase()),
+        });
+        self.folder_entries.insert(path.clone(), entries);
+    }
+
+    /// Rebuild the folder filter cache for the current query using a filesystem walk
+    pub fn rebuild_folder_filter_cache(&mut self) {
+        self.folder_filter_cache.clear();
+        let Some(ref root) = self.opened_folder else { return };
+        let query = self.folder_filter_query.to_lowercase();
+        if query.is_empty() {
+            return;
+        }
+        let root = root.clone();
+        for entry in walkdir::WalkDir::new(&root)
+            .follow_links(false)
+            .into_iter()
+            .filter_map(|e| e.ok())
+        {
+            if !entry.file_type().is_file() {
+                continue;
+            }
+            let name = entry.file_name().to_string_lossy().to_lowercase();
+            if name.starts_with('.') {
+                continue;
+            }
+            if name.contains(&query) {
+                self.folder_filter_cache.push(entry.path().to_path_buf());
+            }
+        }
+        self.folder_filter_cache.sort_by(|a, b| {
+            let a_n = a
+                .file_name()
+                .unwrap_or_default()
+                .to_string_lossy()
+                .to_lowercase();
+            let b_n = b
+                .file_name()
+                .unwrap_or_default()
+                .to_string_lossy()
+                .to_lowercase();
+            a_n.cmp(&b_n)
+        });
+        self.folder_filter_cache.truncate(500);
+    }
+
+    /// Search for the query across files in the opened folder
+    pub fn search_in_folder(&mut self) {
+        if self.find_query.is_empty() {
+            self.set_status("Enter a search query");
+            return;
+        }
+        let Some(ref root) = self.opened_folder else {
+            self.set_status("No folder opened");
+            return;
+        };
+
+        let pattern = self.find_query.clone();
+        let extensions: Vec<String> = self
+            .search_extensions
+            .split(',')
+            .map(|s| s.trim().to_lowercase())
+            .filter(|s| !s.is_empty())
+            .collect();
+
+        let options = nr_search::SearchOptions::default();
+        let mut results = Vec::new();
+        // "*" matches all files regardless of extension.
+        let match_any = extensions.iter().any(|e| e == "*");
+
+        for entry in walkdir::WalkDir::new(root) {
+            let entry = match entry {
+                Ok(e) => e,
+                Err(_) => continue,
+            };
+            if !entry.file_type().is_file() {
+                continue;
+            }
+
+            let path = entry.path();
+            let ext_match = match_any
+                || path
+                    .extension()
+                    .and_then(|e| e.to_str())
+                    .map(|ext| extensions.contains(&ext.to_lowercase()))
+                    .unwrap_or(false);
+            if !ext_match {
+                continue;
+            }
+
+            // Skip large files (>1 MB)
+            if let Ok(meta) = entry.metadata() {
+                if meta.len() > 1_000_000 {
+                    continue;
+                }
+            }
+
+            let Ok(content) = std::fs::read_to_string(path) else {
+                continue;
+            };
+            // Skip likely binary files
+            if content.contains('\0') {
+                continue;
+            }
+
+            let file_name = path
+                .file_name()
+                .and_then(|n| n.to_str())
+                .unwrap_or("")
+                .to_string();
+
+            match nr_search::SearchEngine::find_all(&content, &pattern, options) {
+                Ok(matches) => {
+                    for m in matches {
+                        let line_start = content[..m.start].rfind('\n').map(|i| i + 1).unwrap_or(0);
+                        let line_end = content[m.end..]
+                            .find('\n')
+                            .map(|i| m.end + i)
+                            .unwrap_or(content.len());
+                        let line_content = content[line_start..line_end].trim().to_string();
+
+                        results.push(SearchResultItem {
+                            file_path: path.to_path_buf(),
+                            file_name: file_name.clone(),
+                            line: m.line,
+                            column: m.column,
+                            line_content,
+                        });
+                    }
+                }
+                Err(_) => {}
+            }
+        }
+
+        self.search_results = results;
+        self.set_status(&format!(
+            "Found {} match{}",
+            self.search_results.len(),
+            if self.search_results.len() == 1 {
+                ""
+            } else {
+                "es"
+            }
+        ));
+    }
+
+    /// Open a search result and jump to the matching line
+    pub fn jump_to_search_result(&mut self, idx: usize) {
+        let Some(result) = self.search_results.get(idx) else {
+            return;
+        };
+        // Canonicalize so the comparison matches open_file_path's stored paths.
+        let path = std::fs::canonicalize(&result.file_path).unwrap_or_else(|_| result.file_path.clone());
+        let line = result.line;
+        let column = result.column;
+
+        let existing_id = self
+            .documents
+            .values()
+            .find(|d| d.path.as_ref() == Some(&path))
+            .map(|d| d.id);
+
+        let doc_id = if let Some(id) = existing_id {
+            self.set_active_document(id);
+            Some(id)
+        } else {
+            self.open_file_path(path)
+        };
+
+        if let Some(id) = doc_id {
+            if let Some(doc) = self.documents.get_mut(&id) {
+                doc.set_cursor_line_col(line.saturating_sub(1), column.saturating_sub(1));
+            }
+        }
+    }
+
+    /// Save the active document
+    pub fn save_file(&mut self) {
+        if let Some(id) = self.active_doc {
+            let result = {
+                let Some(doc) = self.documents.get_mut(&id) else {
+                    return;
+                };
+                if let Some(ref path) = doc.path.clone() {
+                    let bytes = doc.encoding.encode_from_utf8(&doc.text());
+                    match write_file_atomic(path, &bytes) {
+                        Ok(_) => {
+                            doc.mark_saved();
+                            doc.disk_modified =
+                                std::fs::metadata(path).and_then(|m| m.modified()).ok();
+                            Ok(doc.title.clone())
+                        }
+                        Err(e) => Err(e.to_string()),
+                    }
+                } else {
+                    Ok(String::new()) // sentinel for save_as
+                }
+            };
+            match result {
+                Ok(title) if !title.is_empty() => self.set_status(&format!("Saved: {}", title)),
+                Ok(_) => self.save_as_file(),
+                Err(e) => self.set_status(&format!("Error saving: {}", e)),
+            }
+        }
+    }
+
+    /// Save with a new filename
+    pub fn save_as_file(&mut self) {
+        if let Some(id) = self.active_doc {
+            if let Some(path) = rfd::FileDialog::new().save_file() {
+                let result = {
+                    let Some(doc) = self.documents.get_mut(&id) else {
+                        return;
+                    };
+                    let bytes = doc.encoding.encode_from_utf8(&doc.text());
+                    match write_file_atomic(&path, &bytes) {
+                        Ok(_) => {
+                            doc.path = Some(path.clone());
+                            doc.title = path
+                                .file_name()
+                                .and_then(|n| n.to_str())
+                                .unwrap_or("Untitled")
+                                .to_string();
+                            // Re-detect the language from the new extension.
+                            doc.language_id = nr_core::detect_language_id(&path);
+                            doc.mark_saved();
+                            doc.disk_modified =
+                                std::fs::metadata(&path).and_then(|m| m.modified()).ok();
+                            Ok(doc.title.clone())
+                        }
+                        Err(e) => Err(e.to_string()),
+                    }
+                };
+                match result {
+                    Ok(title) => {
+                        self.add_to_recent_files(&path);
+                        self.set_status(&format!("Saved as: {}", title));
+                    }
+                    Err(e) => self.set_status(&format!("Error saving: {}", e)),
+                }
+            }
+        }
+    }
+
+    /// Save all documents that have unsaved changes.
+    pub fn save_all_files(&mut self) {
+        let ids: Vec<_> = self.tab_order.clone();
+        let mut saved = 0usize;
+        for id in ids {
+            let modified = self.documents.get(&id).map_or(false, |d| d.is_modified());
+            if modified && self.save_document_by_id(id) {
+                saved += 1;
+            }
+        }
+        self.set_status(&format!(
+            "Saved {} document{}",
+            saved,
+            if saved == 1 { "" } else { "s" }
+        ));
+    }
+
+    /// Save a specific document by ID. Returns true if saved successfully.
+    pub fn save_document_by_id(&mut self, id: DocumentId) -> bool {
+        let Some(doc) = self.documents.get(&id) else {
+            return false;
+        };
+        let bytes = doc.encoding.encode_from_utf8(&doc.text());
+        let path_opt = doc.path.clone();
+
+        if let Some(path) = path_opt {
+            match write_file_atomic(&path, &bytes) {
+                Ok(_) => {
+                    if let Some(doc) = self.documents.get_mut(&id) {
+                        doc.mark_saved();
+                        doc.disk_modified =
+                            std::fs::metadata(&path).and_then(|m| m.modified()).ok();
+                    }
+                    let title = self
+                        .documents
+                        .get(&id)
+                        .map(|d| d.title.clone())
+                        .unwrap_or_default();
+                    self.set_status(&format!("Saved: {}", title));
+                    true
+                }
+                Err(e) => {
+                    self.set_status(&format!("Error saving: {}", e));
+                    false
+                }
+            }
+        } else {
+            // No path set — prompt for Save As
+            if let Some(path) = rfd::FileDialog::new().save_file() {
+                match write_file_atomic(&path, &bytes) {
+                    Ok(_) => {
+                        if let Some(doc) = self.documents.get_mut(&id) {
+                            doc.path = Some(path.clone());
+                            doc.title = path
+                                .file_name()
+                                .and_then(|n| n.to_str())
+                                .unwrap_or("Untitled")
+                                .to_string();
+                            doc.language_id = nr_core::detect_language_id(&path);
+                            doc.mark_saved();
+                            doc.disk_modified =
+                                std::fs::metadata(&path).and_then(|m| m.modified()).ok();
+                        }
+                        self.add_to_recent_files(&path);
+                        self.set_status(&format!("Saved: {}", path.display()));
+                        true
+                    }
+                    Err(e) => {
+                        self.set_status(&format!("Error saving: {}", e));
+                        false
+                    }
+                }
+            } else {
+                false
+            }
+        }
+    }
+
+    /// Render the close confirmation dialog
+    pub fn close_confirm_dialog(&mut self, ctx: &egui::Context) {
+        let Some(doc_id) = self.close_confirm_doc else {
+            return;
+        };
+
+        let doc_title = self
+            .documents
+            .get(&doc_id)
+            .map(|d| d.title.clone())
+            .unwrap_or_else(|| "Untitled".to_string());
+
+        egui::Window::new("Save Changes")
+            .collapsible(false)
+            .resizable(false)
+            .anchor(egui::Align2::CENTER_CENTER, egui::vec2(0.0, 0.0))
+            .show(ctx, |ui| {
+                ui.label(format!("Do you want to save changes to '{}' ?", doc_title));
+                ui.add_space(16.0);
+                ui.horizontal(|ui| {
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        if ui.button("  Cancel  ").clicked() {
+                            self.close_confirm_doc = None;
+                            self.close_confirm_visible = false;
+                            // Abort any pending quit / close-all operation.
+                            self.quit_pending = false;
+                            self.close_all_pending = false;
+                        }
+                        if ui.button("Don't Save").clicked() {
+                            self.force_close_tab(doc_id);
+                            self.close_confirm_doc = None;
+                            self.close_confirm_visible = false;
+                            self.after_close_confirm(ctx);
+                        }
+                        if ui.button("   Save   ").clicked() {
+                            if self.save_document_by_id(doc_id) {
+                                self.force_close_tab(doc_id);
+                                self.close_confirm_doc = None;
+                                self.close_confirm_visible = false;
+                                self.after_close_confirm(ctx);
+                            }
+                        }
+                    });
+                });
+            });
+    }
+
+    /// Continue an interrupted quit or close-all operation after the user
+    /// has responded to the close confirmation dialog.
+    fn after_close_confirm(&mut self, ctx: &egui::Context) {
+        if self.quit_pending {
+            // Prompt for the next modified document, or quit if none remain.
+            let next = self
+                .tab_order
+                .iter()
+                .copied()
+                .find(|id| self.documents.get(id).map_or(false, |d| d.is_modified()));
+            if let Some(next_id) = next {
+                self.set_active_document(next_id);
+                self.close_confirm_doc = Some(next_id);
+                self.close_confirm_visible = true;
+            } else {
+                self.quit_pending = false;
+                ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+            }
+        } else if self.close_all_pending {
+            // Resume closing the remaining tabs (re-prompts on the next
+            // modified document, or finishes and clears the flag).
+            self.close_all_tabs();
+        }
+    }
+
+    /// Close the active document tab
+    pub fn close_active_tab(&mut self) {
+        if let Some(id) = self.active_doc {
+            self.close_tab(id);
+        }
+    }
+
+    // --- External file change monitoring ---
+
+    /// Poll open file-backed documents for external modifications.
+    ///
+    /// Behaviour (mirroring Visual Studio / Notepad++):
+    /// - file changed & document has no local edits  -> reload silently
+    /// - file changed & document has unsaved changes -> prompt Reload/Ignore
+    /// - file deleted from disk                    -> prompt Keep/Close (once)
+    fn check_external_file_changes(&mut self) {
+        // Don't stack more checks while a prompt is already open.
+        if self.reload_confirm_doc.is_some() {
+            return;
+        }
+        let ids: Vec<_> = self.tab_order.clone();
+        for id in ids {
+            if self.reload_pending.contains(&id) {
+                continue;
+            }
+            let Some(doc) = self.documents.get(&id) else {
+                continue;
+            };
+            let Some(ref path) = doc.path else {
+                continue;
+            };
+            let path = path.clone();
+            let stored = doc.disk_modified;
+            let is_dirty = doc.is_modified();
+            let current = std::fs::metadata(&path).and_then(|m| m.modified()).ok();
+            match current {
+                Some(mtime) => {
+                    // The file (re)appeared; it may be edited again after this.
+                    self.deleted_ignored.remove(&id);
+                    let changed = match stored {
+                        // Baseline unknown (file reappeared after deletion):
+                        // treat it as an external change.
+                        None => true,
+                        Some(old) => mtime != old,
+                    };
+                    if changed {
+                        if is_dirty {
+                            self.queue_reload_prompt(id);
+                        } else {
+                            self.reload_document_from_disk(id);
+                        }
+                    }
+                }
+                None => {
+                    // File is missing (deleted or renamed externally). Prompt
+                    // once; the user may choose to keep the buffer in memory.
+                    if stored.is_some() && !self.deleted_ignored.contains(&id) {
+                        self.queue_reload_prompt(id);
+                    }
+                }
+            }
+        }
+        // Show the prompt for the first queued document, if any.
+        self.pop_next_reload_prompt();
+    }
+
+    /// Queue a document for the "file changed on disk" prompt.
+    fn queue_reload_prompt(&mut self, id: DocumentId) {
+        if !self.reload_pending.contains(&id) {
+            self.reload_pending.push_back(id);
+        }
+    }
+
+    /// Show the next queued reload prompt, if none is currently open.
+    fn pop_next_reload_prompt(&mut self) {
+        if self.reload_confirm_doc.is_none() {
+            self.reload_confirm_doc = self.reload_pending.pop_front();
+            // Activate the tab so the user sees which file the prompt is about.
+            if let Some(id) = self.reload_confirm_doc {
+                self.set_active_document(id);
+            }
+        }
+    }
+
+    /// Reload a document's content from disk, preserving the cursor position
+    /// (clamped to the new text) and keeping the reload undoable.
+    fn reload_document_from_disk(&mut self, id: DocumentId) {
+        let Some(doc) = self.documents.get_mut(&id) else {
+            return;
+        };
+        let Some(path) = doc.path.clone() else {
+            return;
+        };
+        match std::fs::read(&path) {
+            Ok(bytes) => {
+                let encoding = nr_core::EncodingDetector::detect(&bytes);
+                let content = encoding
+                    .decode_to_utf8(&bytes)
+                    .unwrap_or_else(|| String::from_utf8_lossy(&bytes).into_owned());
+                let mut cursor = doc.primary_selection().cursor().min(content.len());
+                while cursor > 0 && !content.is_char_boundary(cursor) {
+                    cursor -= 1;
+                }
+                doc.encoding = encoding;
+                doc.replace_whole_text(content);
+                let cursor = cursor.min(doc.len());
+                doc.set_selections(vec![nr_core::Selection::at(cursor)]);
+                doc.mark_saved();
+                doc.disk_modified = std::fs::metadata(&path).and_then(|m| m.modified()).ok();
+                let title = doc.title.clone();
+                self.scroll_to_cursor = true;
+                self.set_status(&format!("Reloaded (changed on disk): {}", title));
+            }
+            Err(e) => {
+                self.set_status(&format!("Error reloading file: {}", e));
+            }
+        }
+    }
+
+    /// Render the "file changed on disk" prompt (reload / ignore).
+    pub fn reload_dialog(&mut self, ctx: &egui::Context) {
+        let Some(doc_id) = self.reload_confirm_doc else {
+            return;
+        };
+        let Some(doc) = self.documents.get(&doc_id) else {
+            // Document vanished; move on to the next queued prompt.
+            self.reload_confirm_doc = None;
+            self.pop_next_reload_prompt();
+            return;
+        };
+        let title = doc.title.clone();
+        let is_dirty = doc.is_modified();
+        let file_exists = doc.path.as_ref().map_or(false, |p| p.exists());
+
+        egui::Window::new("File Changed on Disk")
+            .collapsible(false)
+            .resizable(false)
+            .anchor(egui::Align2::CENTER_CENTER, egui::vec2(0.0, 0.0))
+            .show(ctx, |ui| {
+                if file_exists {
+                    if is_dirty {
+                        ui.label(format!(
+                            "'{}' has been modified outside NotepadRust.\nReloading will discard your unsaved changes.",
+                            title
+                        ));
+                    } else {
+                        ui.label(format!(
+                            "'{}' has been modified outside NotepadRust.\nReload it from disk?",
+                            title
+                        ));
+                    }
+                } else {
+                    ui.label(format!(
+                        "'{}' has been deleted from disk.\nKeep it in the editor?",
+                        title
+                    ));
+                }
+                ui.add_space(16.0);
+                ui.horizontal(|ui| {
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        if file_exists {
+                            if ui.button("  Ignore  ").clicked() {
+                                // Adopt the current mtime so we don't prompt
+                                // again until the file changes once more.
+                                if let Some(doc) = self.documents.get_mut(&doc_id) {
+                                    if let Some(ref p) = doc.path {
+                                        doc.disk_modified = std::fs::metadata(p)
+                                            .and_then(|m| m.modified())
+                                            .ok();
+                                    }
+                                }
+                                self.reload_confirm_doc = None;
+                                self.pop_next_reload_prompt();
+                            }
+                            if ui.button("  Reload  ").clicked() {
+                                self.reload_document_from_disk(doc_id);
+                                self.reload_confirm_doc = None;
+                                self.pop_next_reload_prompt();
+                            }
+                        } else {
+                            if ui.button("  Close Tab  ").clicked() {
+                                self.force_close_tab(doc_id);
+                                self.reload_confirm_doc = None;
+                                self.pop_next_reload_prompt();
+                            }
+                            if ui.button("  Keep in Editor  ").clicked() {
+                                if let Some(doc) = self.documents.get_mut(&doc_id) {
+                                    doc.disk_modified = None;
+                                }
+                                self.deleted_ignored.insert(doc_id);
+                                self.reload_confirm_doc = None;
+                                self.pop_next_reload_prompt();
+                            }
+                        }
+                    });
+                });
+            });
+    }
+
+    /// Close a specific tab without confirmation
+    pub fn force_close_tab(&mut self, id: DocumentId) {
+        let was_active = self.active_doc == Some(id);
+        let closed_idx = self.tab_order.iter().position(|&tid| tid == id);
+        self.documents.remove(&id);
+        self.tab_order.retain(|&tid| tid != id);
+        if self.max_line_cache.map_or(false, |(cid, _, _)| cid == id) {
+            self.max_line_cache = None;
+        }
+        // Drop any pending file-change prompts for the closed document.
+        self.reload_pending.retain(|&pid| pid != id);
+        self.deleted_ignored.remove(&id);
+        if self.reload_confirm_doc == Some(id) {
+            self.reload_confirm_doc = None;
+            self.pop_next_reload_prompt();
+        }
+
+        // Only change the active document if the closed tab was active;
+        // activate the neighbor at the closed position.
+        if was_active {
+            if self.tab_order.is_empty() {
+                self.active_doc = None;
+                // Create a new empty document
+                self.new_document();
+            } else {
+                let idx = closed_idx
+                    .unwrap_or(self.tab_order.len())
+                    .min(self.tab_order.len() - 1);
+                self.active_doc = Some(self.tab_order[idx]);
+            }
+        }
+    }
+
+    /// Close a specific tab, showing confirmation if modified
+    pub fn close_tab(&mut self, id: DocumentId) {
+        if let Some(doc) = self.documents.get(&id) {
+            if doc.is_modified() {
+                self.close_confirm_doc = Some(id);
+                self.close_confirm_visible = true;
+                return;
+            }
+        }
+        self.force_close_tab(id);
+    }
+
+    /// Close all tabs, prompting to save any modified documents.
+    /// Stops at the first modified document and shows the confirmation dialog;
+    /// the loop resumes automatically once the user responds (see
+    /// after_close_confirm).
+    pub fn close_all_tabs(&mut self) {
+        let ids: Vec<_> = self.tab_order.clone();
+        for id in ids {
+            if !self.documents.contains_key(&id) {
+                continue;
+            }
+            self.close_tab(id);
+            if self.close_confirm_visible {
+                // Interrupted by a modified document; after_close_confirm
+                // resumes the loop once the user responds.
+                self.close_all_pending = true;
+                return;
+            }
+        }
+        self.close_all_pending = false;
+    }
+
+    /// Set the active document
+    pub fn set_active_document(&mut self, id: DocumentId) {
+        if self.documents.contains_key(&id) {
+            self.active_doc = Some(id);
+        }
+    }
+
+    /// Get the active document
+    pub fn active_document(&self) -> Option<&Document> {
+        self.active_doc.and_then(|id| self.documents.get(&id))
+    }
+
+    /// Find next occurrence starting from `from`, wrapping to the document start if needed.
+    fn find_next_from(&mut self, from: usize) {
+        if self.find_query.is_empty() {
+            return;
+        }
+        let Some(id) = self.active_doc else { return };
+        let Some(doc) = self.documents.get_mut(&id) else {
+            return;
+        };
+        let text = doc.text();
+        let options = nr_search::SearchOptions {
+            case_sensitive: self.find_case_sensitive,
+            ..Default::default()
+        };
+        // SearchEngine::find_next wraps around internally (wrap defaults to true).
+        let result = nr_search::SearchEngine::find_next(&text, &self.find_query, from, options)
+            .ok()
+            .flatten();
+        if let Some(r) = result {
+            // anchor=end, head=start so the cursor (head) sits at the start of the match.
+            doc.set_selections(vec![nr_core::Selection::new(r.end, r.start)]);
+            self.scroll_to_cursor = true;
+        }
+    }
+
+    /// Find next occurrence of the search query, advancing past the current selection.
+    pub fn find_next(&mut self) {
+        let from = self
+            .active_doc
+            .and_then(|id| self.documents.get(&id))
+            .map(|doc| doc.primary_selection().end())
+            .unwrap_or(0);
+        self.find_next_from(from);
+    }
+
+    /// Re-run search from the position where the find bar was opened (used while typing).
+    pub fn find_next_from_origin(&mut self) {
+        let origin = self.find_origin;
+        self.find_next_from(origin);
+    }
+
+    /// Find previous occurrence of the search query
+    pub fn find_previous(&mut self) {
+        if self.find_query.is_empty() {
+            return;
+        }
+        let Some(id) = self.active_doc else { return };
+        let Some(doc) = self.documents.get_mut(&id) else {
+            return;
+        };
+        // Search before the start of the current selection so we don't re-find it.
+        let from = doc.primary_selection().start();
+        let text = doc.text();
+        let options = nr_search::SearchOptions {
+            case_sensitive: self.find_case_sensitive,
+            forward: false,
+            ..Default::default()
+        };
+        // SearchEngine::find_next wraps around internally (wrap defaults to true).
+        let result = nr_search::SearchEngine::find_next(&text, &self.find_query, from, options)
+            .ok()
+            .flatten();
+        if let Some(r) = result {
+            doc.set_selections(vec![nr_core::Selection::new(r.end, r.start)]);
+            self.scroll_to_cursor = true;
+        }
+    }
+
+    /// Replace current selection if it matches the find query
+    pub fn replace_current(&mut self) {
+        let Some(id) = self.active_doc else { return };
+        let Some(doc) = self.documents.get_mut(&id) else {
+            return;
+        };
+        let sel = doc.primary_selection();
+        if sel.has_selection() {
+            let (start, end) = sel.range();
+            let selected_text = doc.slice(start, end);
+            let is_match = if self.find_case_sensitive {
+                selected_text == self.find_query
+            } else {
+                selected_text.to_lowercase() == self.find_query.to_lowercase()
+            };
+            if is_match {
+                doc.insert(&self.replace_query);
+            }
+        }
+    }
+
+    /// Replace all occurrences of the find query with the replace query
+    pub fn replace_all(&mut self) {
+        if self.find_query.is_empty() {
+            return;
+        }
+        let Some(id) = self.active_doc else { return };
+        let Some(doc) = self.documents.get_mut(&id) else {
+            return;
+        };
+        let text = doc.text();
+        let options = nr_search::SearchOptions {
+            case_sensitive: self.find_case_sensitive,
+            ..Default::default()
+        };
+        let results = match nr_search::SearchEngine::find_all(&text, &self.find_query, options) {
+            Ok(r) if !r.is_empty() => r,
+            _ => return,
+        };
+        let mut new_text = String::with_capacity(text.len());
+        let mut last_end = 0;
+        for r in &results {
+            new_text.push_str(&text[last_end..r.start]);
+            new_text.push_str(&self.replace_query);
+            last_end = r.end;
+        }
+        new_text.push_str(&text[last_end..]);
+        let count = results.len();
+        doc.replace_whole_text(new_text);
+        self.set_status(&format!("Replaced {} occurrence{}", count, if count == 1 { "" } else { "s" }));
+    }
+
+    /// Format the active document using the registered formatter for its language.
+    pub fn format_document(&mut self) {
+        let Some(id) = self.active_doc else { return };
+        let Some(doc) = self.documents.get(&id) else {
+            return;
+        };
+        let lang_id = doc.language_id.clone().unwrap_or_default();
+        let settings = nr_format::FormatSettings {
+            indent_size: doc.settings.tab_size,
+            use_tabs: !doc.settings.use_spaces,
+        };
+        let text = doc.text();
+
+        match self.format_registry.get_for_language(&lang_id) {
+            None => {
+                self.set_status(&format!(
+                    "No formatter for language \"{}\"",
+                    if lang_id.is_empty() { "plain text" } else { &lang_id }
+                ));
+            }
+            Some(fmt) => match fmt.format(&text, &settings) {
+                Ok(formatted) => {
+                    if formatted == text {
+                        self.set_status("Already formatted");
+                    } else if let Some(doc) = self.documents.get_mut(&id) {
+                        doc.replace_whole_text(formatted);
+                        self.set_status("Document formatted");
+                    }
+                }
+                Err(e) => {
+                    self.set_status(&format!("Format error: {}", e));
+                }
+            },
+        }
+    }
+
+    /// Set status message with timeout
+    pub fn set_status(&mut self, msg: &str) {
+        self.status_message = msg.to_string();
+        self.status_timeout = 5.0; // 5 seconds
+    }
+
+    /// Show the find/replace bar and focus the find field with an empty query.
+    pub(crate) fn show_find_bar(&mut self) {
+        self.find_query.clear();
+        self.find_visible = true;
+        self.find_bar_just_shown = true;
+        self.find_history_index = None;
+        // Remember cursor position so live-typing search always starts from here.
+        self.find_origin = self
+            .active_doc
+            .and_then(|id| self.documents.get(&id))
+            .map(|doc| doc.primary_selection().end())
+            .unwrap_or(0);
+    }
+
+    /// Remember the current find query in the history list.
+    pub(crate) fn commit_find_query(&mut self) {
+        if self.find_query.is_empty() {
+            return;
+        }
+        // Remove duplicates and add the latest query to the front.
+        self.find_history.retain(|q| q != &self.find_query);
+        self.find_history.insert(0, self.find_query.clone());
+        self.find_history.truncate(20);
+    }
+
+    /// Cycle to the next theme
+    pub fn next_theme(&mut self) {
+        let themes = self.theme_manager.list_themes();
+        let current = self.theme_manager.active_theme().name.clone();
+
+        if let Some(idx) = themes.iter().position(|&t| t == current) {
+            let next_idx = (idx + 1) % themes.len();
+            let next_name = themes[next_idx].to_string();
+            let _ = self.theme_manager.set_active(&next_name);
+            self.set_status(&format!("Theme: {}", next_name));
+        }
+    }
+
+    /// Update status timeout and handle global shortcuts
+    pub fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
+        // Intercept a window close request while any document has unsaved
+        // changes: cancel the close and prompt to save instead. Once all
+        // prompts are answered, after_close_confirm re-issues the close.
+        if ctx.input(|i| i.viewport().close_requested()) {
+            let next = self
+                .tab_order
+                .iter()
+                .copied()
+                .find(|id| self.documents.get(id).map_or(false, |d| d.is_modified()));
+            if let Some(id) = next {
+                ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
+                self.quit_pending = true;
+                self.set_active_document(id);
+                self.close_confirm_doc = Some(id);
+                self.close_confirm_visible = true;
+            }
+        }
+
+        // Watch open files for external changes: poll at most once per second
+        // (Notepad++-style), plus immediately when the window regains focus
+        // (Visual Studio-style).
+        let focused = ctx.input(|i| i.focused);
+        let focus_regained = focused && !self.window_had_focus;
+        self.window_had_focus = focused;
+        if focus_regained
+            || self.last_file_check.elapsed() >= std::time::Duration::from_secs(1)
+        {
+            self.last_file_check = std::time::Instant::now();
+            self.check_external_file_changes();
+        }
+        // Keep the 1s poll alive while any file-backed document is open.
+        if self.documents.values().any(|d| d.path.is_some()) {
+            ctx.request_repaint_after(std::time::Duration::from_secs(1));
+        }
+
+        // Update status message timeout
+        if self.status_timeout > 0.0 {
+            self.status_timeout -= ctx.input(|i| i.stable_dt) as f64;
+            if self.status_timeout <= 0.0 {
+                self.status_message = "Ready".to_string();
+            }
+            // Keep repainting so the timeout actually expires while idle.
+            ctx.request_repaint_after(std::time::Duration::from_millis(200));
+        }
+
+        // Global keyboard shortcuts. Ignore key-repeat events so held keys
+        // don't fire actions repeatedly.
+        //
+        // IMPORTANT — do NOT gate this block on `ctx.wants_keyboard_input()`.
+        // That used to be here ("skip while a text field has keyboard focus
+        // so typing isn't hijacked"), and it looked reasonable, but it broke
+        // Ctrl+F/Ctrl+H/F3 entirely: `wants_keyboard_input()` is true whenever
+        // *any* widget holds egui's keyboard focus, and the main editor is a
+        // custom-drawn region (see editor_view.rs `editor_id`) that grabs
+        // that same focus by default whenever nothing else has it. So with
+        // the old gate, as soon as the cursor was in the document (the
+        // normal case), this whole block — including opening the find bar —
+        // silently did nothing. (The Edit menu's Find/F3 items call
+        // `show_find_bar()`/`find_next()` directly and were unaffected, which
+        // is why the menu worked but the shortcut didn't.) None of the keys
+        // handled below ever produce literal text in a focused `TextEdit`
+        // (they're Ctrl-chords, plus the modifier-free F3), so there is
+        // nothing here to "hijack" and no gate is needed — this must keep
+        // firing even while the find/replace field has focus, since that's
+        // exactly how F3/Ctrl+F are supposed to behave while searching.
+        ctx.input(|i| {
+            for event in &i.events {
+                if let egui::Event::Key {
+                    key,
+                    pressed: true,
+                    repeat: false,
+                    modifiers,
+                    ..
+                } = event
+                {
+                    if modifiers.ctrl || modifiers.command {
+                        match key {
+                            egui::Key::N => self.new_document(),
+                            egui::Key::O => {
+                                if modifiers.shift {
+                                    self.open_folder_dialog();
+                                } else {
+                                    self.open_file();
+                                }
+                            }
+                            egui::Key::S => {
+                                if modifiers.shift {
+                                    self.save_as_file();
+                                } else {
+                                    self.save_file();
+                                }
+                            }
+                            egui::Key::W => self.close_active_tab(),
+                            egui::Key::F => {
+                                if modifiers.shift {
+                                    self.find_in_files_visible = true;
+                                } else {
+                                    // Always show the find bar with an empty find field.
+                                    self.show_find_bar();
+                                }
+                            }
+                            egui::Key::H => {
+                                // Always show the find bar with an empty find field.
+                                self.show_find_bar();
+                            }
+                            egui::Key::G => self.goto_line_visible = true,
+                            _ => {}
+                        }
+                    } else if !modifiers.ctrl && !modifiers.command && !modifiers.alt {
+                        match key {
+                            egui::Key::F3 => {
+                                self.commit_find_query();
+                                if modifiers.shift {
+                                    self.find_previous();
+                                } else {
+                                    self.find_next();
+                                }
+                            }
+                            _ => {}
+                        }
+                    }
+                }
+            }
+        });
+
+        // Handle files dragged and dropped onto the window
+        let dropped_files: Vec<egui::DroppedFile> = ctx.input(|i| i.raw.dropped_files.clone());
+        for file in dropped_files {
+            if let Some(path) = file.path {
+                if path.is_file() {
+                    self.open_file_path(path);
+                } else if path.is_dir() {
+                    self.open_folder(path);
+                }
+            }
+        }
+
+        // Draw a visual hint when files are being dragged over the window
+        self.draw_drop_overlay(ctx);
+    }
+
+    /// Draw a visual hint when files are being dragged over the window.
+    fn draw_drop_overlay(&self, ctx: &egui::Context) {
+        use egui::{Align2, Color32, Id, LayerId, Order, TextStyle};
+
+        let hovered: Vec<egui::HoveredFile> = ctx.input(|i| i.raw.hovered_files.clone());
+        if hovered.is_empty() {
+            return;
+        }
+
+        let text = if hovered.len() == 1 {
+            if let Some(path) = &hovered[0].path {
+                format!("Open {}?", path.display())
+            } else {
+                "Open file?".to_owned()
+            }
+        } else {
+            format!("Open {} files?", hovered.len())
+        };
+
+        let painter = ctx.layer_painter(LayerId::new(
+            Order::Foreground,
+            Id::new("file_drop_overlay"),
+        ));
+        let screen_rect = ctx.screen_rect();
+        painter.rect_filled(screen_rect, 0.0, Color32::from_black_alpha(160));
+        painter.text(
+            screen_rect.center(),
+            Align2::CENTER_CENTER,
+            text,
+            TextStyle::Heading.resolve(&ctx.style()),
+            Color32::WHITE,
+        );
+    }
+}
+
+impl NotepadRustApp {
+    /// Apply the active theme to the egui visual style
+    fn apply_theme_style(&mut self, ctx: &egui::Context) {
+        let theme = self.theme_manager.active_theme();
+        // Skip the (expensive) full style rebuild unless the theme changed.
+        if self.applied_theme_name == theme.name {
+            return;
+        }
+        self.applied_theme_name = theme.name.clone();
+        let mut style = (*ctx.style()).clone();
+        style.visuals.dark_mode = theme.is_dark;
+        style.visuals.override_text_color = Some(theme.editor_fg_color());
+        style.visuals.panel_fill = theme.ui_bg_color();
+        style.visuals.window_fill = theme.ui_bg_color();
+        // Input fields (find bar, dialogs) use the theme's input background so
+        // they read as inset fields, clearly distinct from the dialog surface.
+        style.visuals.extreme_bg_color = theme.input_bg_color();
+        style.visuals.selection.bg_fill = theme.selection_bg_color();
+        // Egui's defaults here are subtle (1px focus outline, thin text caret) —
+        // bump both so a focused field (e.g. the find/replace bar) is obviously
+        // focused and obviously has a typing cursor in it.
+        style.visuals.selection.stroke = egui::Stroke::new(2.0, theme.accent_color());
+        style.visuals.text_cursor = egui::Stroke::new(2.5, theme.accent_color());
+
+        // Widget styling: buttons get their own fill (clearly distinguishable
+        // from the dialog/panel background by shade, not just by borders),
+        // with visible hover and pressed states.
+        let widget_bg = theme.button_bg_color();
+        let hover_bg = theme.button_hover_bg_color();
+        // Active/pressed: darker than the resting button (pressed-in feel)
+        let active_bg = widget_bg.gamma_multiply(0.8);
+        style.visuals.widgets.inactive.bg_fill = widget_bg;
+        style.visuals.widgets.inactive.weak_bg_fill = widget_bg;
+        style.visuals.widgets.noninteractive.bg_fill = theme.ui_bg_color();
+        style.visuals.widgets.noninteractive.weak_bg_fill = theme.ui_bg_color();
+        // Hovered: subtle background lift so interactive elements are discoverable
+        style.visuals.widgets.hovered.bg_fill = hover_bg;
+        style.visuals.widgets.hovered.weak_bg_fill = hover_bg;
+        // Open dropdown: same as hovered
+        style.visuals.widgets.open.bg_fill = hover_bg;
+        style.visuals.widgets.open.weak_bg_fill = hover_bg;
+        // Active/pressed: slightly different from hover (pressed-in feel)
+        style.visuals.widgets.active.bg_fill = active_bg;
+        style.visuals.widgets.active.weak_bg_fill = active_bg;
+        style.visuals.faint_bg_color = theme.panel_bg_color();
+
+        // Rounded corners for a modern feel
+        style.visuals.window_rounding = egui::Rounding::same(8.0);
+        style.visuals.menu_rounding = egui::Rounding::same(6.0);
+        style.visuals.window_stroke = egui::Stroke::new(1.0, theme.separator_color());
+        style.visuals.widgets.inactive.rounding = egui::Rounding::same(6.0);
+        style.visuals.widgets.hovered.rounding = egui::Rounding::same(6.0);
+        style.visuals.widgets.active.rounding = egui::Rounding::same(6.0);
+        style.visuals.widgets.open.rounding = egui::Rounding::same(6.0);
+        style.visuals.widgets.noninteractive.rounding = egui::Rounding::same(6.0);
+
+        ctx.set_style(style);
+    }
+
+    /// Build a frame for the sidebar with a clear right border
+    fn sidebar_frame(&self) -> egui::Frame {
+        let theme = self.theme_manager.active_theme();
+        egui::Frame::none()
+            .fill(theme.panel_bg_color())
+            .inner_margin(egui::Margin::same(6.0))
+            .stroke(egui::Stroke::new(1.0, theme.separator_color()))
+    }
+
+    /// Build a frame for the status bar with its dedicated background color
+    fn status_bar_frame(&self) -> egui::Frame {
+        let theme = self.theme_manager.active_theme();
+        egui::Frame::none()
+            .fill(theme.status_bar_bg_color())
+            .inner_margin(egui::Margin::symmetric(8.0, 4.0))
+            .stroke(egui::Stroke::new(1.0, theme.status_bar_border_color()))
+    }
+
+    /// Build a frame for the toolbar with the panel background
+    fn toolbar_frame(&self) -> egui::Frame {
+        let theme = self.theme_manager.active_theme();
+        egui::Frame::none()
+            .fill(theme.panel_bg_color())
+            .inner_margin(egui::Margin::symmetric(6.0, 4.0))
+            .stroke(egui::Stroke::new(1.0, theme.toolbar_border_color()))
+    }
+
+    /// Build a frame for the tab bar with a clear bottom border
+    fn tab_bar_frame(&self) -> egui::Frame {
+        let theme = self.theme_manager.active_theme();
+        egui::Frame::none()
+            .fill(theme.ui_bg_color())
+            .inner_margin(egui::Margin::same(0.0))
+            .stroke(egui::Stroke::new(1.0, theme.tab_border_color()))
+    }
+}
+
+impl eframe::App for NotepadRustApp {
+    fn update(&mut self, ctx: &egui::Context, frame: &mut eframe::Frame) {
+        // Update logic
+        self.update(ctx, frame);
+
+        // Track window state for saving on exit
+        let screen_rect = ctx.input(|i| i.screen_rect);
+        self.config.session.window.width = screen_rect.width();
+        self.config.session.window.height = screen_rect.height();
+        if let Some(rect) = ctx.input(|i| i.viewport().outer_rect) {
+            self.config.session.window.pos_x = rect.min.x;
+            self.config.session.window.pos_y = rect.min.y;
+        }
+
+        // Apply theme colors to egui style
+        self.apply_theme_style(ctx);
+
+        // Render menu bar
+        self.menu_bar(ctx, frame);
+
+        // Render toolbar
+        if self.toolbar_visible {
+            egui::TopBottomPanel::top("toolbar")
+                .exact_height(36.0)
+                .frame(self.toolbar_frame())
+                .show(ctx, |ui| {
+                    self.toolbar_content(ui);
+                });
+        }
+
+        // Render find/replace bar
+        if self.find_visible {
+            self.find_replace_bar(ctx);
+        }
+
+        // Render find-in-files dialog
+        if self.find_in_files_visible {
+            self.find_in_files_dialog(ctx);
+        }
+
+        // Render go to line dialog
+        if self.goto_line_visible {
+            self.goto_line_dialog(ctx);
+        }
+
+        // Render about dialog
+        if self.about_visible {
+            self.about_dialog(ctx);
+        }
+
+        // Render preferences dialog
+        if self.preferences_visible {
+            self.preferences_dialog(ctx);
+        }
+
+        // Render close confirmation dialog
+        if self.close_confirm_visible {
+            self.close_confirm_dialog(ctx);
+        }
+
+        // Render "file changed on disk" prompt
+        if self.reload_confirm_doc.is_some() {
+            self.reload_dialog(ctx);
+        }
+
+        // Render sidebar
+        if self.sidebar_visible {
+            let panel_response = egui::SidePanel::left("sidebar")
+                .resizable(true)
+                .default_width(self.sidebar_width)
+                .width_range(150.0..=400.0)
+                .frame(self.sidebar_frame())
+                .show(ctx, |ui| {
+                    self.sidebar_content(ui);
+                });
+            self.sidebar_width = panel_response.response.rect.width();
+        }
+
+        // Render status bar
+        if self.show_status_bar {
+            egui::TopBottomPanel::bottom("status_bar")
+                .exact_height(26.0)
+                .frame(self.status_bar_frame())
+                .show(ctx, |ui| {
+                    self.status_bar_content(ui);
+                });
+        }
+
+        // Render tab bar
+        egui::TopBottomPanel::top("tab_bar")
+            .exact_height(30.0)
+            .frame(self.tab_bar_frame())
+            .show(ctx, |ui| {
+                self.tab_bar_content(ui);
+            });
+
+        // Render main editor area
+        egui::CentralPanel::default().show(ctx, |ui| {
+            self.editor_area(ui);
+        });
+    }
+
+    fn on_exit(&mut self, _ctx: Option<&eframe::glow::Context>) {
+        // Persist open documents in tab order
+        self.config.session.open_documents = self
+            .tab_order
+            .iter()
+            .filter_map(|id| {
+                let doc = self.documents.get(id)?;
+                let path = doc.path.as_ref()?;
+                Some(nr_config::DocumentState {
+                    path: path.to_string_lossy().to_string(),
+                    title: doc.title.clone(),
+                    cursor_position: doc.primary_selection().cursor(),
+                    scroll_line: 0,
+                    modified: doc.is_modified(),
+                    language_id: doc.language_id.clone().unwrap_or_default(),
+                })
+            })
+            .collect();
+
+        // Persist active document index
+        self.config.session.active_document = self
+            .active_doc
+            .and_then(|id| self.tab_order.iter().position(|&tid| tid == id))
+            .unwrap_or(0);
+
+        // Persist sidebar panel
+        self.config.session.active_sidebar_panel = match self.sidebar_panel {
+            SidebarPanel::Explorer => "explorer".to_string(),
+            SidebarPanel::Search => "search".to_string(),
+            SidebarPanel::Outline => "outline".to_string(),
+        };
+
+        // Persist opened folder
+        self.config.session.opened_folder = self
+            .opened_folder
+            .as_ref()
+            .map(|p| p.to_string_lossy().to_string())
+            .unwrap_or_default();
+
+        // Persist search extensions
+        self.config.session.search_extensions = self.search_extensions.clone();
+
+        // Persist sidebar state
+        self.config.session.sidebar_visible = self.sidebar_visible;
+        self.config.session.sidebar_width = self.sidebar_width;
+
+        // Persist window state (tracked live in App::update)
+        // already up-to-date in self.config.session.window
+
+        // Save configuration on exit
+        self.config.save();
+    }
+}

@@ -1,0 +1,1109 @@
+//! Syntax highlighter - provides coloring for code tokens
+//!
+//! This is a regex-based highlighter that provides immediate syntax coloring
+//! without requiring Tree-sitter grammars to be compiled. It serves as the
+//! initial highlighting system with Tree-sitter integration planned for
+//! more accurate parsing.
+
+use eframe::egui;
+use std::cell::RefCell;
+use std::collections::HashMap;
+use std::rc::Rc;
+
+/// Token types emitted by the tokenizer (used to precompute theme colors).
+const TOKEN_TYPES: [&str; 9] = [
+    "text",
+    "keyword",
+    "comment",
+    "operator",
+    "string",
+    "number",
+    "type",
+    "function",
+    "punctuation",
+];
+
+/// Maximum number of cached tokenized lines before the cache is cleared.
+const TOKEN_CACHE_LIMIT: usize = 20_000;
+
+/// A syntax highlighter that colors text tokens based on language.
+///
+/// Theme colors are precomputed once at construction (instead of parsing hex
+/// strings per token per frame), and tokenized lines are cached by content so
+/// unchanged lines are not re-tokenized every frame.
+pub struct SyntaxHighlighter {
+    colors: HashMap<&'static str, egui::Color32>,
+    default_color: egui::Color32,
+    /// (language, line text) -> tokens
+    cache: RefCell<HashMap<(String, String), Rc<Vec<Token>>>>,
+}
+
+/// A colored token segment
+#[derive(Debug)]
+struct Token {
+    text: String,
+    token_type: &'static str,
+}
+
+impl SyntaxHighlighter {
+    /// Create a new highlighter, precomputing the token colors from the theme.
+    pub fn from_theme(theme: &nr_theme::Theme) -> Self {
+        let mut colors = HashMap::with_capacity(TOKEN_TYPES.len());
+        for tt in TOKEN_TYPES {
+            colors.insert(tt, theme.syntax_color(tt));
+        }
+        Self {
+            colors,
+            default_color: theme.editor_fg_color(),
+            cache: RefCell::new(HashMap::new()),
+        }
+    }
+
+    fn color_for(&self, token_type: &str) -> egui::Color32 {
+        self.colors
+            .get(token_type)
+            .copied()
+            .unwrap_or(self.default_color)
+    }
+
+    /// Tokenize (with caching) a line for the given language.
+    fn tokens_for(&self, line: &str, language: Option<&str>) -> Rc<Vec<Token>> {
+        let key = (language.unwrap_or("").to_string(), line.to_string());
+        if let Some(tokens) = self.cache.borrow().get(&key) {
+            return Rc::clone(tokens);
+        }
+        let tokens = Rc::new(self.tokenize_line(line, language));
+        let mut cache = self.cache.borrow_mut();
+        if cache.len() >= TOKEN_CACHE_LIMIT {
+            cache.clear();
+        }
+        cache.insert(key, Rc::clone(&tokens));
+        tokens
+    }
+
+    /// Render a line of text with syntax coloring
+    pub fn render_line(
+        &self,
+        ui: &mut egui::Ui,
+        pos: egui::Pos2,
+        line: &str,
+        language: Option<&str>,
+        font_size: f32,
+    ) {
+        let tokens = self.tokens_for(line, language);
+        let font_id = egui::FontId::monospace(font_size);
+
+        let mut current_x = pos.x;
+
+        for token in tokens.iter() {
+            let color = self.color_for(token.token_type);
+            // Layout once: measure and paint with the same galley.
+            let galley =
+                ui.painter()
+                    .layout(token.text.clone(), font_id.clone(), color, f32::INFINITY);
+            let width = galley.rect.width();
+            ui.painter().galley(egui::pos2(current_x, pos.y), galley);
+            current_x += width;
+        }
+    }
+
+    /// Tokenize a line of text into colored segments
+    fn tokenize_line(&self, line: &str, language: Option<&str>) -> Vec<Token> {
+        let lang = language.unwrap_or("");
+
+        // Simple tokenization based on language
+        let mut tokens = Vec::new();
+        let mut remaining = line;
+        let mut at_line_start = true;
+
+        while !remaining.is_empty() {
+            // Try to match different token types in order of priority
+            if let Some((token, rest)) = self.try_match_token(remaining, lang, at_line_start) {
+                tokens.push(token);
+                remaining = rest;
+                at_line_start = false;
+            } else {
+                // No match found, take one character as default text
+                let ch = remaining.chars().next().unwrap();
+                let len = ch.len_utf8();
+                tokens.push(Token {
+                    text: remaining[..len].to_string(),
+                    token_type: "text",
+                });
+                remaining = &remaining[len..];
+                at_line_start = false;
+            }
+        }
+
+        // Merge consecutive tokens of the same type for efficiency
+        self.merge_tokens(tokens)
+    }
+
+    /// Try to match a token at the start of the remaining text
+    fn try_match_token<'b>(
+        &self,
+        text: &'b str,
+        lang: &str,
+        at_line_start: bool,
+    ) -> Option<(Token, &'b str)> {
+        // Markdown line-start syntax
+        if lang == "markdown" && at_line_start {
+            // Headers: #, ##, ###, etc.
+            if text.starts_with('#') {
+                let hash_count = text.chars().take_while(|&c| c == '#').count();
+                let hash_str = &text[..text
+                    .char_indices()
+                    .nth(hash_count)
+                    .map(|(i, _)| i)
+                    .unwrap_or(text.len())];
+                let rest = &text[hash_str.len()..];
+                return Some((
+                    Token {
+                        text: hash_str.to_string(),
+                        token_type: "keyword",
+                    },
+                    rest,
+                ));
+            }
+
+            // Blockquote: >
+            if text.starts_with('>') {
+                let ch_len = text.chars().next().unwrap().len_utf8();
+                return Some((
+                    Token {
+                        text: text[..ch_len].to_string(),
+                        token_type: "comment",
+                    },
+                    &text[ch_len..],
+                ));
+            }
+
+            // List items: -, *, + followed by space
+            if text.starts_with("- ") || text.starts_with("* ") || text.starts_with("+ ") {
+                let marker = &text[..2];
+                return Some((
+                    Token {
+                        text: marker.to_string(),
+                        token_type: "operator",
+                    },
+                    &text[2..],
+                ));
+            }
+
+            // Numbered list: digits followed by . or )
+            if text.starts_with(|c: char| c.is_ascii_digit()) {
+                let num_len = text.chars().take_while(|c| c.is_ascii_digit()).count();
+                let after_num = &text[text
+                    .char_indices()
+                    .nth(num_len)
+                    .map(|(i, _)| i)
+                    .unwrap_or(text.len())..];
+                if after_num.starts_with(". ") || after_num.starts_with(") ") {
+                    let delim_len = 2;
+                    let total_len = text
+                        .char_indices()
+                        .nth(num_len)
+                        .map(|(i, _)| i)
+                        .unwrap_or(text.len())
+                        + delim_len;
+                    return Some((
+                        Token {
+                            text: text[..total_len].to_string(),
+                            token_type: "operator",
+                        },
+                        &text[total_len..],
+                    ));
+                }
+            }
+        }
+
+        // Check for comments first (highest priority)
+        if text.starts_with("//")
+            || text.starts_with("#")
+                && (lang == "python" || lang == "yaml" || lang == "ruby" || lang == "markdown")
+        {
+            return Some((
+                Token {
+                    text: text.to_string(),
+                    token_type: "comment",
+                },
+                "",
+            ));
+        }
+
+        // Prolog line comment (%)
+        if text.starts_with("%") && lang == "prolog" {
+            return Some((
+                Token {
+                    text: text.to_string(),
+                    token_type: "comment",
+                },
+                "",
+            ));
+        }
+
+        // Multi-line comment start
+        if text.starts_with("/*") || text.starts_with("<!--") {
+            return Some((
+                Token {
+                    text: text.to_string(),
+                    token_type: "comment",
+                },
+                "",
+            ));
+        }
+
+        // Prolog $...$ strings
+        if lang == "prolog" && text.starts_with('$') {
+            let mut chars = text[1..].char_indices().peekable();
+            while let Some((i, ch)) = chars.next() {
+                if ch == '\\' {
+                    chars.next(); // Skip escaped character
+                } else if ch == '$' {
+                    // Check for $$ escape sequence
+                    if chars.peek().map(|(_, c)| *c) == Some('$') {
+                        chars.next(); // Skip second $
+                    } else {
+                        let end = i + 2; // +1 for text[1..] offset, +1 for inclusive
+                        let full_str = &text[..end];
+                        let rest = &text[end..];
+                        return Some((
+                            Token {
+                                text: full_str.to_string(),
+                                token_type: "string",
+                            },
+                            rest,
+                        ));
+                    }
+                }
+            }
+            // Unclosed string – color the rest of the line
+            return Some((
+                Token {
+                    text: text.to_string(),
+                    token_type: "string",
+                },
+                "",
+            ));
+        }
+
+        // String literals
+        if text.starts_with('"') || text.starts_with('\'') || text.starts_with("`") {
+            // Find the end of the string
+            let quote = &text[..text.chars().next().unwrap().len_utf8()];
+            if let Some(end) = self.find_string_end(&text[quote.len()..], quote) {
+                let full_str = &text[..quote.len() + end + quote.len()];
+                let rest = &text[full_str.len()..];
+                return Some((
+                    Token {
+                        text: full_str.to_string(),
+                        token_type: "string",
+                    },
+                    rest,
+                ));
+            } else {
+                // Unclosed string – color the rest of the line
+                return Some((
+                    Token {
+                        text: text.to_string(),
+                        token_type: "string",
+                    },
+                    "",
+                ));
+            }
+        }
+
+        // Numbers
+        if text.starts_with(|c: char| c.is_ascii_digit()) {
+            let num_len = text
+                .chars()
+                .take_while(|c| {
+                    c.is_ascii_digit()
+                        || *c == '.'
+                        || *c == '_'
+                        || *c == 'x'
+                        || *c == 'X'
+                        || *c == 'b'
+                        || *c == 'o'
+                        || c.is_ascii_hexdigit()
+                })
+                .count();
+            let num_str = &text[..text
+                .char_indices()
+                .nth(num_len)
+                .map(|(i, _)| i)
+                .unwrap_or(text.len())];
+            let rest = &text[num_str.len()..];
+            return Some((
+                Token {
+                    text: num_str.to_string(),
+                    token_type: "number",
+                },
+                rest,
+            ));
+        }
+
+        // Keywords (language-specific)
+        if let Some((kw, rest)) = self.try_match_keyword(text, lang) {
+            return Some((
+                Token {
+                    text: kw.to_string(),
+                    token_type: "keyword",
+                },
+                rest,
+            ));
+        }
+
+        // Types (language-specific)
+        if let Some((typ, rest)) = self.try_match_type(text, lang) {
+            return Some((
+                Token {
+                    text: typ.to_string(),
+                    token_type: "type",
+                },
+                rest,
+            ));
+        }
+
+        // Functions (identifier followed by opening paren)
+        if let Some((func, rest)) = self.try_match_function(text) {
+            return Some((
+                Token {
+                    text: func.to_string(),
+                    token_type: "function",
+                },
+                rest,
+            ));
+        }
+
+        // Identifiers
+        if text.starts_with(|c: char| c.is_alphabetic() || c == '_') {
+            let ident_len = text
+                .chars()
+                .take_while(|c| c.is_alphanumeric() || *c == '_')
+                .count();
+            let ident = &text[..text
+                .char_indices()
+                .nth(ident_len)
+                .map(|(i, _)| i)
+                .unwrap_or(text.len())];
+            let rest = &text[ident.len()..];
+
+            let token_type = if lang == "prolog" {
+                let first_char = ident.chars().next().unwrap();
+                if first_char.is_ascii_uppercase() {
+                    "variable"
+                } else {
+                    "constant"
+                }
+            } else {
+                "text" // Default, could be variable
+            };
+
+            return Some((
+                Token {
+                    text: ident.to_string(),
+                    token_type,
+                },
+                rest,
+            ));
+        }
+
+        // Operators and punctuation
+        let op_chars = if lang == "markdown" {
+            "+-*/%=<>!&|^~?:.,;@_"
+        } else {
+            "+-*/%=<>!&|^~?:.,;@"
+        };
+        if text.starts_with(|c: char| op_chars.contains(c)) {
+            let op_len = text
+                .chars()
+                .take_while(|c| op_chars.contains(*c))
+                .count()
+                .max(1);
+            let op = &text[..text
+                .char_indices()
+                .nth(op_len)
+                .map(|(i, _)| i)
+                .unwrap_or(text.len())];
+            let rest = &text[op.len()..];
+            return Some((
+                Token {
+                    text: op.to_string(),
+                    token_type: "operator",
+                },
+                rest,
+            ));
+        }
+
+        // Brackets
+        if text.starts_with(|c: char| "()[]{}".contains(c)) {
+            let ch_len = text.chars().next().unwrap().len_utf8();
+            return Some((
+                Token {
+                    text: text[..ch_len].to_string(),
+                    token_type: "punctuation",
+                },
+                &text[ch_len..],
+            ));
+        }
+
+        None
+    }
+
+    /// Find the end of a string literal.
+    /// Returns `Some(index)` where `index` is the byte offset of the closing quote
+    /// inside `text`, or `None` if the string is unclosed.
+    fn find_string_end(&self, text: &str, quote: &str) -> Option<usize> {
+        let quote_ch = quote.chars().next()?;
+        let mut chars = text.char_indices().peekable();
+        while let Some((i, ch)) = chars.next() {
+            if ch == '\\' {
+                chars.next(); // Skip escaped character
+            } else if ch == quote_ch {
+                return Some(i);
+            }
+        }
+        None // Unclosed string
+    }
+
+    /// Try to match a keyword at the start of text
+    fn try_match_keyword<'b>(&self, text: &'b str, lang: &str) -> Option<(&'b str, &'b str)> {
+        let keywords: &[&str] = match lang {
+            "rust" => &[
+                "as", "async", "await", "break", "const", "continue", "crate", "dyn", "else",
+                "enum", "extern", "false", "fn", "for", "if", "impl", "in", "let", "loop", "match",
+                "mod", "move", "mut", "pub", "ref", "return", "self", "Self", "static", "struct",
+                "super", "trait", "true", "type", "unsafe", "use", "where", "while",
+            ],
+            "java" => &[
+                "abstract",
+                "assert",
+                "boolean",
+                "break",
+                "byte",
+                "case",
+                "catch",
+                "char",
+                "class",
+                "const",
+                "continue",
+                "default",
+                "do",
+                "double",
+                "else",
+                "enum",
+                "extends",
+                "final",
+                "finally",
+                "float",
+                "for",
+                "goto",
+                "if",
+                "implements",
+                "import",
+                "instanceof",
+                "int",
+                "interface",
+                "long",
+                "native",
+                "new",
+                "package",
+                "private",
+                "protected",
+                "public",
+                "return",
+                "short",
+                "static",
+                "strictfp",
+                "super",
+                "switch",
+                "synchronized",
+                "this",
+                "throw",
+                "throws",
+                "transient",
+                "try",
+                "void",
+                "volatile",
+                "while",
+            ],
+            "c_sharp" | "csharp" | "c#" => &[
+                "abstract",
+                "as",
+                "base",
+                "bool",
+                "break",
+                "byte",
+                "case",
+                "catch",
+                "char",
+                "checked",
+                "class",
+                "const",
+                "continue",
+                "decimal",
+                "default",
+                "delegate",
+                "do",
+                "double",
+                "else",
+                "enum",
+                "event",
+                "explicit",
+                "extern",
+                "false",
+                "finally",
+                "fixed",
+                "float",
+                "for",
+                "foreach",
+                "goto",
+                "if",
+                "implicit",
+                "in",
+                "int",
+                "interface",
+                "internal",
+                "is",
+                "lock",
+                "long",
+                "namespace",
+                "new",
+                "null",
+                "object",
+                "operator",
+                "out",
+                "override",
+                "params",
+                "private",
+                "protected",
+                "public",
+                "readonly",
+                "ref",
+                "return",
+                "sbyte",
+                "sealed",
+                "short",
+                "sizeof",
+                "stackalloc",
+                "static",
+                "string",
+                "struct",
+                "switch",
+                "this",
+                "throw",
+                "true",
+                "try",
+                "typeof",
+                "uint",
+                "ulong",
+                "unchecked",
+                "unsafe",
+                "ushort",
+                "using",
+                "virtual",
+                "void",
+                "volatile",
+                "while",
+            ],
+            "cpp" | "c" => &[
+                "alignas",
+                "alignof",
+                "and",
+                "and_eq",
+                "asm",
+                "auto",
+                "bitand",
+                "bitor",
+                "bool",
+                "break",
+                "case",
+                "catch",
+                "char",
+                "char8_t",
+                "char16_t",
+                "char32_t",
+                "class",
+                "compl",
+                "concept",
+                "const",
+                "consteval",
+                "constexpr",
+                "constinit",
+                "const_cast",
+                "continue",
+                "co_await",
+                "co_return",
+                "co_yield",
+                "decltype",
+                "default",
+                "delete",
+                "do",
+                "double",
+                "dynamic_cast",
+                "else",
+                "enum",
+                "explicit",
+                "export",
+                "extern",
+                "false",
+                "float",
+                "for",
+                "friend",
+                "goto",
+                "if",
+                "inline",
+                "int",
+                "long",
+                "mutable",
+                "namespace",
+                "new",
+                "noexcept",
+                "not",
+                "not_eq",
+                "nullptr",
+                "operator",
+                "or",
+                "or_eq",
+                "private",
+                "protected",
+                "public",
+                "register",
+                "reinterpret_cast",
+                "requires",
+                "return",
+                "short",
+                "signed",
+                "sizeof",
+                "static",
+                "static_assert",
+                "static_cast",
+                "struct",
+                "switch",
+                "template",
+                "this",
+                "thread_local",
+                "throw",
+                "true",
+                "try",
+                "typedef",
+                "typeid",
+                "typename",
+                "union",
+                "unsigned",
+                "using",
+                "virtual",
+                "void",
+                "volatile",
+                "wchar_t",
+                "while",
+                "xor",
+                "xor_eq",
+            ],
+            "python" => &[
+                "and", "as", "assert", "async", "await", "break", "class", "continue", "def",
+                "del", "elif", "else", "except", "False", "finally", "for", "from", "global", "if",
+                "import", "in", "is", "lambda", "None", "nonlocal", "not", "or", "pass", "raise",
+                "return", "True", "try", "while", "with", "yield",
+            ],
+            "javascript" | "typescript" => &[
+                "async",
+                "await",
+                "break",
+                "case",
+                "catch",
+                "class",
+                "const",
+                "continue",
+                "debugger",
+                "default",
+                "delete",
+                "do",
+                "else",
+                "enum",
+                "export",
+                "extends",
+                "false",
+                "finally",
+                "for",
+                "function",
+                "if",
+                "implements",
+                "import",
+                "in",
+                "instanceof",
+                "interface",
+                "let",
+                "new",
+                "null",
+                "package",
+                "private",
+                "protected",
+                "public",
+                "return",
+                "static",
+                "super",
+                "switch",
+                "this",
+                "throw",
+                "true",
+                "try",
+                "typeof",
+                "undefined",
+                "var",
+                "void",
+                "while",
+                "with",
+                "yield",
+            ],
+            "go" => &[
+                "break",
+                "case",
+                "chan",
+                "const",
+                "continue",
+                "default",
+                "defer",
+                "else",
+                "fallthrough",
+                "for",
+                "func",
+                "go",
+                "goto",
+                "if",
+                "import",
+                "interface",
+                "map",
+                "package",
+                "range",
+                "return",
+                "select",
+                "struct",
+                "switch",
+                "type",
+                "var",
+            ],
+            "json" => &["true", "false", "null"],
+            "yaml" | "yml" => &["true", "false", "yes", "no", "on", "off", "null", "~"],
+            "xml" | "html" => &[],
+            "sql" => &[
+                "SELECT",
+                "FROM",
+                "WHERE",
+                "INSERT",
+                "UPDATE",
+                "DELETE",
+                "CREATE",
+                "DROP",
+                "TABLE",
+                "INDEX",
+                "VIEW",
+                "JOIN",
+                "LEFT",
+                "RIGHT",
+                "INNER",
+                "OUTER",
+                "ON",
+                "AND",
+                "OR",
+                "NOT",
+                "NULL",
+                "AS",
+                "ORDER",
+                "BY",
+                "GROUP",
+                "HAVING",
+                "LIMIT",
+                "OFFSET",
+                "VALUES",
+                "SET",
+                "ALTER",
+                "ADD",
+                "COLUMN",
+                "PRIMARY",
+                "KEY",
+                "FOREIGN",
+                "REFERENCES",
+                "UNIQUE",
+                "DEFAULT",
+                "AUTO_INCREMENT",
+                "INT",
+                "VARCHAR",
+                "TEXT",
+                "BOOLEAN",
+                "DATE",
+                "TIME",
+                "DATETIME",
+                "TIMESTAMP",
+            ],
+            "prolog" => &[
+                "public", "visible", "not", "on", ":-", "-->", "!", "[!", "!]",
+            ],
+            _ => &[],
+        };
+
+        for kw in keywords {
+            if text.starts_with(kw) {
+                let after = &text[kw.len()..];
+                // Make sure it's a whole word
+                if after.is_empty() || !after.starts_with(|c: char| c.is_alphanumeric() || c == '_')
+                {
+                    return Some((*kw, after));
+                }
+            }
+        }
+
+        None
+    }
+
+    /// Try to match a type name at the start of text
+    fn try_match_type<'b>(&self, text: &'b str, lang: &str) -> Option<(&'b str, &'b str)> {
+        let types: &[&str] = match lang {
+            "rust" => &[
+                "String",
+                "str",
+                "Vec",
+                "Option",
+                "Result",
+                "Box",
+                "Rc",
+                "Arc",
+                "RefCell",
+                "Cell",
+                "HashMap",
+                "BTreeMap",
+                "HashSet",
+                "BTreeSet",
+                "VecDeque",
+                "LinkedList",
+                "i8",
+                "i16",
+                "i32",
+                "i64",
+                "i128",
+                "isize",
+                "u8",
+                "u16",
+                "u32",
+                "u64",
+                "u128",
+                "usize",
+                "isize",
+                "f32",
+                "f64",
+                "bool",
+                "char",
+            ],
+            "java" => &[
+                "String",
+                "Object",
+                "Integer",
+                "Double",
+                "Boolean",
+                "Character",
+                "Byte",
+                "Short",
+                "Long",
+                "Float",
+                "Void",
+                "Class",
+                "System",
+                "Math",
+                "Thread",
+                "Runnable",
+                "Exception",
+                "RuntimeException",
+                "Iterable",
+                "Collection",
+                "List",
+                "ArrayList",
+                "LinkedList",
+                "Set",
+                "HashSet",
+                "Map",
+                "HashMap",
+                "Iterator",
+                "Comparable",
+                "Comparator",
+            ],
+            "c_sharp" | "csharp" | "c#" => &[
+                "string",
+                "object",
+                "int",
+                "double",
+                "bool",
+                "char",
+                "byte",
+                "short",
+                "long",
+                "float",
+                "decimal",
+                "DateTime",
+                "TimeSpan",
+                "Guid",
+                "Uri",
+                "Task",
+                "Action",
+                "Func",
+                "IEnumerable",
+                "List",
+                "Dictionary",
+                "HashSet",
+                "Queue",
+                "Stack",
+                "Nullable",
+                "ValueTuple",
+            ],
+            "cpp" | "c" => &[
+                "string",
+                "vector",
+                "map",
+                "set",
+                "unordered_map",
+                "unordered_set",
+                "queue",
+                "stack",
+                "deque",
+                "list",
+                "array",
+                "tuple",
+                "pair",
+                "shared_ptr",
+                "unique_ptr",
+                "weak_ptr",
+                "optional",
+                "variant",
+                "size_t",
+                "ptrdiff_t",
+                "nullptr_t",
+            ],
+            "python" => &[
+                "str",
+                "int",
+                "float",
+                "bool",
+                "list",
+                "dict",
+                "set",
+                "tuple",
+                "object",
+                "type",
+                "bytes",
+                "bytearray",
+                "memoryview",
+                "frozenset",
+            ],
+            "javascript" | "typescript" => &[
+                "string", "number", "boolean", "object", "Array", "Map", "Set", "Date", "RegExp",
+                "Error", "Promise", "Function", "Symbol", "bigint", "any", "unknown", "never",
+                "void", "readonly",
+            ],
+            "go" => &[
+                "string",
+                "int",
+                "int8",
+                "int16",
+                "int32",
+                "int64",
+                "uint",
+                "uint8",
+                "uint16",
+                "uint32",
+                "uint64",
+                "uintptr",
+                "float32",
+                "float64",
+                "complex64",
+                "complex128",
+                "bool",
+                "byte",
+                "rune",
+            ],
+            "sql" => &[
+                "INTEGER",
+                "VARCHAR",
+                "TEXT",
+                "BOOLEAN",
+                "DATE",
+                "TIME",
+                "DATETIME",
+                "TIMESTAMP",
+                "FLOAT",
+                "DOUBLE",
+                "DECIMAL",
+                "NUMERIC",
+                "BLOB",
+                "NULL",
+            ],
+            _ => &[],
+        };
+
+        for typ in types {
+            if text.starts_with(typ) {
+                let after = &text[typ.len()..];
+                if after.is_empty() || !after.starts_with(|c: char| c.is_alphanumeric() || c == '_')
+                {
+                    return Some((*typ, after));
+                }
+            }
+        }
+
+        None
+    }
+
+    /// Try to match a function call at the start of text
+    fn try_match_function<'b>(&self, text: &'b str) -> Option<(&'b str, &'b str)> {
+        // Match identifier followed by '(' - just color the identifier part
+        let mut chars = text.char_indices();
+        let first = chars.next()?;
+
+        if !first.1.is_alphabetic() && first.1 != '_' {
+            return None;
+        }
+
+        let mut ident_end = first.0 + first.1.len_utf8();
+        for (i, ch) in chars {
+            if ch.is_alphanumeric() || ch == '_' {
+                ident_end = i + ch.len_utf8();
+            } else {
+                break;
+            }
+        }
+
+        // Check if next non-whitespace char is '('
+        let after_ident = &text[ident_end..];
+        if after_ident.trim_start().starts_with('(') {
+            Some((&text[..ident_end], after_ident))
+        } else {
+            None
+        }
+    }
+
+    /// Merge consecutive tokens of the same type
+    fn merge_tokens(&self, tokens: Vec<Token>) -> Vec<Token> {
+        if tokens.is_empty() {
+            return tokens;
+        }
+
+        let mut merged = Vec::new();
+        let mut current = Token {
+            text: tokens[0].text.clone(),
+            token_type: tokens[0].token_type,
+        };
+
+        for token in tokens.into_iter().skip(1) {
+            if token.token_type == current.token_type {
+                current.text.push_str(&token.text);
+            } else {
+                merged.push(current);
+                current = Token {
+                    text: token.text,
+                    token_type: token.token_type,
+                };
+            }
+        }
+        merged.push(current);
+        merged
+    }
+}
