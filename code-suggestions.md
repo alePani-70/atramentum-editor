@@ -75,7 +75,11 @@ actual viewport height once the editor exposes it.
 
 ---
 
-### 8. `LineEnding::detect` still scans the whole file (PARTIALLY FIXED)
+### 8. `LineEnding::detect` still scans the whole file (FIXED)
+
+> **Fixed:** the triple scan was already a single pass; `detect` now samples
+> only the first 64 KB (snapped back to a char boundary). Test
+> `test_detect_samples_only_first_bytes` added.
 
 - **File:** `crates/nr-core/src/line_ending.rs`
 - **Lines:** ~42-58
