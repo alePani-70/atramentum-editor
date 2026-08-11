@@ -131,7 +131,9 @@ Remove the unused duplicate fields.
 
 ---
 
-### 14. `ConfigError::ParseError` is never constructed (STILL PENDING)
+### 14. `ConfigError::ParseError` is never constructed (FIXED)
+
+> **Fixed:** dead variant removed; parse failures are logged with `warn!`.
 
 - **File:** `crates/nr-config/src/lib.rs`
 - **Line:** ~226

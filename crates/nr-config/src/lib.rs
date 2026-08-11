@@ -221,7 +221,4 @@ pub enum ConfigError {
 
     #[error("Serialization error: {0}")]
     SerializeError(String),
-
-    #[error("Parse error: {0}")]
-    ParseError(String),
 }
