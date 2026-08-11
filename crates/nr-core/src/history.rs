@@ -136,6 +136,7 @@ impl History {
     pub fn clear(&mut self) {
         self.undo_stack.clear();
         self.redo_stack.clear();
+        self.revision = 0;
         self.last_edit_time = None;
     }
 }
@@ -160,5 +161,19 @@ mod tests {
         }
         assert_eq!(history.undo_stack.len(), MAX_UNDO_ENTRIES);
         assert!(history.can_undo());
+    }
+
+    #[test]
+    fn test_clear_resets_revision() {
+        let mut history = History::new();
+        let mut txn = Transaction::new();
+        txn.add_operation(crate::Operation::Insert { at: 0, text: "a".to_string() });
+        history.push(txn);
+        assert_eq!(history.current_revision(), 1);
+
+        history.clear();
+        assert_eq!(history.current_revision(), 0);
+        assert!(!history.can_undo());
+        assert!(!history.can_redo());
     }
 }
