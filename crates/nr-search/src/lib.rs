@@ -1,7 +1,8 @@
 //! nr-search - Search and replace engine for NotepadRust
 //!
-//! Provides fast text searching using SIMD-accelerated literal string matching
-//! and regex support. Handles both single-document and project-wide search.
+//! Provides literal string matching (case-sensitive, plus a Unicode-aware
+//! case-insensitive comparator) and regex search. Handles both
+//! single-document and project-wide search.
 
 use regex::Regex;
 use std::cell::RefCell;

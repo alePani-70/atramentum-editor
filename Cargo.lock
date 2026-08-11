@@ -2234,10 +2234,8 @@ dependencies = [
 name = "nr-search"
 version = "0.2.0"
 dependencies = [
- "memchr",
  "regex",
  "thiserror",
- "tracing",
 ]
 
 [[package]]

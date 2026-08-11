@@ -197,7 +197,12 @@ Caching parsed `Color32` values inside `Theme` would avoid repeated parsing.
 
 ## `nr-search`
 
-### 18. Crate documentation falsely claims SIMD acceleration (STILL PENDING)
+### 18. Crate documentation falsely claims SIMD acceleration (FIXED)
+
+> **Fixed:** the module doc now describes what the code actually does
+> (literal matching + Unicode-aware case-insensitive comparator + regex).
+> The unused `memchr` and `tracing` dependencies were removed from
+> `nr-search/Cargo.toml`.
 
 - **File:** `crates/nr-search/src/lib.rs`
 - **Line:** ~3
