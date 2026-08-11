@@ -179,7 +179,13 @@ time with `include_str!(...)`/`toml::from_str`, or generating the code with a ma
 
 ---
 
-### 17. Colour accessors re-parse hex strings every call (STILL PENDING)
+### 17. Colour accessors re-parse hex strings every call (FIXED)
+
+> **Fixed:** `hex_to_color32` now memoizes parsed colors in a thread-local
+> map (misses allocate once; hits are a lookup). Test
+> `hex_to_color32_parses_and_caches_consistently` added. Storing `Color32`
+> directly in `Theme` was rejected as too invasive (breaks TOML format and
+> `Clone`/`PartialEq`).
 
 - **File:** `crates/nr-theme/src/theme.rs`
 

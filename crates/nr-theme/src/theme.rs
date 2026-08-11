@@ -272,7 +272,23 @@ impl Theme {
 
 /// Convert hex color string to Color32.
 /// Supports `#RGB`, `#RRGGBB` and `#RRGGBBAA` (straight alpha).
+/// Parse a hex color string into a `Color32`, memoized per thread so UI
+/// panels calling the theme accessors every frame do not re-parse the same
+/// strings. Invalid inputs are cached as `None` too.
 pub(crate) fn hex_to_color32(hex: &str) -> Option<ecolor::Color32> {
+    thread_local! {
+        static CACHE: std::cell::RefCell<std::collections::HashMap<String, Option<ecolor::Color32>>> =
+            std::cell::RefCell::new(std::collections::HashMap::new());
+    }
+    if let Some(cached) = CACHE.with(|c| c.borrow().get(hex).copied()) {
+        return cached;
+    }
+    let parsed = parse_hex_color32(hex);
+    CACHE.with(|c| c.borrow_mut().insert(hex.to_string(), parsed));
+    parsed
+}
+
+fn parse_hex_color32(hex: &str) -> Option<ecolor::Color32> {
     let hex = hex.trim_start_matches('#');
 
     if hex.len() == 3 {
@@ -295,5 +311,22 @@ pub(crate) fn hex_to_color32(hex: &str) -> Option<ecolor::Color32> {
         Some(ecolor::Color32::from_rgba_unmultiplied(r, g, b, a))
     } else {
         None
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn hex_to_color32_parses_and_caches_consistently() {
+        let expected = hex_to_color32("#1e1e1e");
+        // Second call hits the thread-local cache and must agree.
+        assert_eq!(hex_to_color32("#1e1e1e"), expected);
+        assert_eq!(expected, Some(ecolor::Color32::from_rgb(0x1e, 0x1e, 0x1e)));
+        // Distinct inputs do not collide; invalid input stays None.
+        assert_ne!(hex_to_color32("#ffffff"), expected);
+        assert_eq!(hex_to_color32("not-a-color"), None);
+        assert_eq!(hex_to_color32("not-a-color"), None);
     }
 }
