@@ -239,7 +239,11 @@ recent query, or pre-compute a line-start index.
 
 ---
 
-### 20. `whole_word` is ignored in regex mode (STILL PENDING)
+### 20. `whole_word` is ignored in regex mode (FIXED)
+
+> **Fixed:** `get_regex` now takes `whole_word` and wraps the pattern in
+> `\b(?:...)\b` (grouped so alternations work); both `find_next` and
+> `find_all_regex` honor it. Test `test_regex_whole_word` added.
 
 - **File:** `crates/nr-search/src/lib.rs`
 - **Lines:** `find_next` regex branch (~191-223), `find_all_regex` (~344-378)

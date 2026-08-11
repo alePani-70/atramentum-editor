@@ -190,7 +190,7 @@ impl SearchEngine {
         let from = floor_boundary(text, from);
 
         let found: Option<(usize, usize)> = if options.use_regex {
-            let regex = Self::get_regex(pattern, options.case_sensitive)?;
+            let regex = Self::get_regex(pattern, options.case_sensitive, options.whole_word)?;
             if options.forward {
                 regex
                     .find_at(text, from)
@@ -344,24 +344,32 @@ impl SearchEngine {
     }
 
     /// Compile (or fetch from cache) the regex for the given pattern/options.
-    fn get_regex(pattern: &str, case_sensitive: bool) -> Result<Regex, SearchError> {
+    ///
+    /// When `whole_word` is set the pattern is wrapped in `\b(?:...)\b` so
+    /// regex mode honors the same whole-word semantics as literal search.
+    fn get_regex(pattern: &str, case_sensitive: bool, whole_word: bool) -> Result<Regex, SearchError> {
         thread_local! {
-            static REGEX_CACHE: RefCell<Option<(String, bool, Regex)>> = const { RefCell::new(None) };
+            static REGEX_CACHE: RefCell<Option<(String, bool, bool, Regex)>> = const { RefCell::new(None) };
         }
         REGEX_CACHE.with(|cache| {
             let mut cache = cache.borrow_mut();
-            if let Some((p, cs, re)) = &*cache {
-                if p == pattern && *cs == case_sensitive {
+            if let Some((p, cs, ww, re)) = &*cache {
+                if p == pattern && *cs == case_sensitive && *ww == whole_word {
                     return Ok(re.clone());
                 }
             }
-            let re = if case_sensitive {
-                Regex::new(pattern)
+            let body = if whole_word {
+                format!(r"\b(?:{})\b", pattern)
             } else {
-                Regex::new(&format!("(?i){}", pattern))
+                pattern.to_string()
+            };
+            let re = if case_sensitive {
+                Regex::new(&body)
+            } else {
+                Regex::new(&format!("(?i){}", body))
             }
             .map_err(|e| SearchError::InvalidRegex(e.to_string()))?;
-            *cache = Some((pattern.to_string(), case_sensitive, re.clone()));
+            *cache = Some((pattern.to_string(), case_sensitive, whole_word, re.clone()));
             Ok(re)
         })
     }
@@ -371,7 +379,7 @@ impl SearchEngine {
         pattern: &str,
         options: SearchOptions,
     ) -> Result<Vec<SearchResult>, SearchError> {
-        let regex = Self::get_regex(pattern, options.case_sensitive)?;
+        let regex = Self::get_regex(pattern, options.case_sensitive, options.whole_word)?;
 
         let mut results = Vec::new();
         let mut line = 1;
@@ -634,6 +642,31 @@ mod tests {
         assert_eq!(results.len(), 2);
         assert_eq!((results[0].line, results[0].column), (1, 1));
         assert_eq!((results[1].line, results[1].column), (3, 1));
+    }
+
+    #[test]
+    fn test_regex_whole_word() {
+        let opts = SearchOptions {
+            use_regex: true,
+            whole_word: true,
+            case_sensitive: true,
+            ..Default::default()
+        };
+        // Without whole-word, "cat" also matches inside "scatter".
+        let results = SearchEngine::find_all("cat scatter cat", "cat", opts).unwrap();
+        assert_eq!(results.len(), 2);
+        assert_eq!(results[0].start, 0);
+        assert_eq!(results[1].start, 12);
+
+        // Alternation must be grouped so \b applies to the whole pattern.
+        let results = SearchEngine::find_all("cat dog catalogue", "cat|dog", opts).unwrap();
+        assert_eq!(results.len(), 2);
+        assert_eq!(results[0].matched_text, "cat");
+        assert_eq!(results[1].matched_text, "dog");
+
+        // find_next honors it too.
+        let r = SearchEngine::find_next("scatter cat", "cat", 0, opts).unwrap().unwrap();
+        assert_eq!(r.start, 8);
     }
 
     #[test]
