@@ -218,6 +218,14 @@ is never used.
 
 ### 19. Backward literal search and line-column conversion are O(n) per call (PARTIALLY FIXED)
 
+> **Improved:** backward **case-sensitive** literal search now scans
+> right-to-left with `rmatch_indices`, stopping at the nearest hit instead of
+> rescanning from offset 0 (wrap path likewise). Test
+> `test_find_next_backward_case_sensitive` added. Still open: the
+> case-insensitive backward path scans from 0 (no reverse case-fold matcher),
+> and `byte_offset_to_line_col` remains O(offset) per `find_next` call — a
+> line-start index or caller-side cache would be needed to fix that.
+
 - **File:** `crates/nr-search/src/lib.rs`
 - **Lines:** `find_next` backward branch (~246-257, ~268), `byte_offset_to_line_col` (~382-399)
 

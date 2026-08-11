@@ -244,23 +244,47 @@ impl SearchEngine {
         } else {
             // Backward: last match ending at or before `from`.
             let mut found = None;
-            for_each_literal_match_from(text, pattern, options.case_sensitive, 0, |s, e| {
-                if e > from {
-                    return false;
+            if options.case_sensitive {
+                // Scan right-to-left so the search stops at the nearest hit
+                // instead of rescanning the document from offset 0.
+                for (i, m) in text[..from].rmatch_indices(pattern) {
+                    let (s, e) = (i, i + m.len());
+                    if !options.whole_word || whole_word_ok(text, s, e) {
+                        found = Some((s, e));
+                        break;
+                    }
                 }
-                if !options.whole_word || whole_word_ok(text, s, e) {
-                    found = Some((s, e));
+                if found.is_none() && options.wrap {
+                    // Wrap to the last match in the document.
+                    for (i, m) in text.rmatch_indices(pattern) {
+                        let (s, e) = (i, i + m.len());
+                        if !options.whole_word || whole_word_ok(text, s, e) {
+                            found = Some((s, e));
+                            break;
+                        }
+                    }
                 }
-                true
-            });
-            if found.is_none() && options.wrap {
-                // Wrap to the last match in the document.
+            } else {
+                // The case-insensitive comparator has no reverse variant, so
+                // this path still scans forward from 0.
                 for_each_literal_match_from(text, pattern, options.case_sensitive, 0, |s, e| {
+                    if e > from {
+                        return false;
+                    }
                     if !options.whole_word || whole_word_ok(text, s, e) {
                         found = Some((s, e));
                     }
                     true
                 });
+                if found.is_none() && options.wrap {
+                    // Wrap to the last match in the document.
+                    for_each_literal_match_from(text, pattern, options.case_sensitive, 0, |s, e| {
+                        if !options.whole_word || whole_word_ok(text, s, e) {
+                            found = Some((s, e));
+                        }
+                        true
+                    });
+                }
             }
             found
         };
@@ -562,6 +586,37 @@ mod tests {
         assert_eq!(r.start, 0);
         let r = SearchEngine::find_next("one two one", "one", 11, opts).unwrap().unwrap();
         assert_eq!(r.start, 8);
+    }
+
+    #[test]
+    fn test_find_next_backward_case_sensitive() {
+        let opts = SearchOptions {
+            case_sensitive: true,
+            forward: false,
+            wrap: false,
+            ..Default::default()
+        };
+        // Nearest match before the cursor, not the first match in the document.
+        let r = SearchEngine::find_next("ab x ab x ab", "ab", 9, opts).unwrap().unwrap();
+        assert_eq!(r.start, 5);
+
+        // Whole-word filtering walks further left past non-word hits.
+        let ww = SearchOptions {
+            whole_word: true,
+            ..opts
+        };
+        let r = SearchEngine::find_next("cat scatter cat", "cat", 15, ww).unwrap().unwrap();
+        assert_eq!(r.start, 12);
+        let r = SearchEngine::find_next("cat scatter", "cat", 11, ww).unwrap().unwrap();
+        assert_eq!(r.start, 0);
+
+        // Wrap returns the rightmost match.
+        let wrap = SearchOptions {
+            wrap: true,
+            ..opts
+        };
+        let r = SearchEngine::find_next("ab x ab", "ab", 0, wrap).unwrap().unwrap();
+        assert_eq!(r.start, 5);
     }
 
     #[test]
