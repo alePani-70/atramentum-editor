@@ -92,7 +92,14 @@ files this could be limited to the first N KB.
 
 ## `nr-config`
 
-### 12. Many settings fields are dead (PARTIALLY FIXED)
+### 12. Many settings fields are dead (FIXED)
+
+> **Fixed:** removed the unread fields from `EditorSettings`
+> (`match_brackets`, `highlight_word`, `show_whitespace`, `indent_guides`,
+> `auto_save`, `auto_save_interval`, `scroll_past_end`, `smooth_scrolling`,
+> `cursor_style`, `cursor_blink`) and `FileSettings` (`backup_before_save`,
+> `trim_trailing_whitespace`, `ensure_final_newline`, `mmap_threshold_mb`).
+> Old config files still load (serde ignores unknown keys).
 
 - **File:** `crates/nr-config/src/settings.rs`
 

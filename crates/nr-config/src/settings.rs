@@ -48,26 +48,6 @@ pub struct EditorSettings {
     pub line_numbers: bool,
     /// Highlight current line
     pub highlight_current_line: bool,
-    /// Match brackets
-    pub match_brackets: bool,
-    /// Highlight occurrences of current word
-    pub highlight_word: bool,
-    /// Show whitespace characters
-    pub show_whitespace: bool,
-    /// Show indent guides
-    pub indent_guides: bool,
-    /// Auto-save enabled
-    pub auto_save: bool,
-    /// Auto-save interval in seconds
-    pub auto_save_interval: u64,
-    /// Scroll past the end of the document
-    pub scroll_past_end: bool,
-    /// Smooth scrolling
-    pub smooth_scrolling: bool,
-    /// Cursor style: "line", "block", "underline"
-    pub cursor_style: String,
-    /// Cursor blink enabled
-    pub cursor_blink: bool,
 }
 
 impl Default for EditorSettings {
@@ -80,16 +60,6 @@ impl Default for EditorSettings {
             word_wrap: "off".to_string(),
             line_numbers: true,
             highlight_current_line: true,
-            match_brackets: true,
-            highlight_word: true,
-            show_whitespace: false,
-            indent_guides: true,
-            auto_save: false,
-            auto_save_interval: 30,
-            scroll_past_end: true,
-            smooth_scrolling: true,
-            cursor_style: "line".to_string(),
-            cursor_blink: true,
         }
     }
 }
@@ -189,14 +159,6 @@ pub struct FileSettings {
     pub default_encoding: String,
     /// Default line ending
     pub default_line_ending: String,
-    /// Create backup before saving
-    pub backup_before_save: bool,
-    /// Trim trailing whitespace on save
-    pub trim_trailing_whitespace: bool,
-    /// Ensure file ends with newline
-    pub ensure_final_newline: bool,
-    /// File size threshold for memory-mapped I/O (MB)
-    pub mmap_threshold_mb: usize,
 }
 
 impl Default for FileSettings {
@@ -204,10 +166,6 @@ impl Default for FileSettings {
         Self {
             default_encoding: "utf-8".to_string(),
             default_line_ending: "lf".to_string(),
-            backup_before_save: false,
-            trim_trailing_whitespace: false,
-            ensure_final_newline: true,
-            mmap_threshold_mb: 50,
         }
     }
 }
