@@ -118,7 +118,10 @@ confusion.
 
 ---
 
-### 13. `UISettings` duplicates window geometry (STILL PENDING)
+### 13. `UISettings` duplicates window geometry (FIXED)
+
+> **Fixed:** removed `window_width`/`window_height`/`window_maximized` from
+> `UISettings`; `Session.window` is the single source of truth.
 
 - **File:** `crates/nr-config/src/settings.rs`, `crates/nr-config/src/session.rs`
 

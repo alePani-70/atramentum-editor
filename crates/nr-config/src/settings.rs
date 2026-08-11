@@ -84,12 +84,6 @@ pub struct UISettings {
     pub tab_close_buttons: bool,
     /// Multi-line tab bar when many tabs
     pub tab_multiline: bool,
-    /// Window width
-    pub window_width: f32,
-    /// Window height
-    pub window_height: f32,
-    /// Window maximized
-    pub window_maximized: bool,
 }
 
 impl Default for UISettings {
@@ -103,9 +97,6 @@ impl Default for UISettings {
             tab_size: "medium".to_string(),
             tab_close_buttons: true,
             tab_multiline: false,
-            window_width: 1200.0,
-            window_height: 800.0,
-            window_maximized: false,
         }
     }
 }
