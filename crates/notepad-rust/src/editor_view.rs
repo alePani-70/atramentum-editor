@@ -553,6 +553,12 @@ impl NotepadRustApp {
                         ui.memory_mut(|mem| mem.request_focus(editor_id));
                     }
 
+                    // Keep PageUp/PageDown in sync with the real viewport height.
+                    let visible_rows = (response.rect.height() / line_height).floor().max(1.0) as usize;
+                    if let Some(doc) = self.documents.get_mut(&doc_id) {
+                        doc.set_page_lines(visible_rows);
+                    }
+
                     // Only process keyboard input when editor is focused
                     if response.has_focus() || !has_any_focus {
                         self.handle_editor_input(ui, doc_id);

@@ -56,7 +56,12 @@ reset `revision` to 0, which can leave the `modified` flag inconsistent.
 
 ---
 
-### 6. PageUp/PageDown move a fixed 25 lines (STILL PENDING)
+### 6. PageUp/PageDown move a fixed 25 lines (FIXED)
+
+> **Fixed:** `Document` now has a `page_lines` field (default 25) with
+> `set_page_lines()`; the editor sets it every frame from the real viewport
+> height (`response.rect.height() / line_height`). Test
+> `test_page_up_down_uses_configured_page_lines` added.
 
 - **File:** `crates/nr-core/src/document.rs`
 - **Lines:** ~122-124

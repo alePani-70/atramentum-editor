@@ -85,6 +85,9 @@ pub struct Document {
     /// us. Used to detect external changes. `None` for untitled documents or
     /// when the file is missing from disk.
     pub disk_modified: Option<std::time::SystemTime>,
+    /// Number of lines PageUp/PageDown move; the GUI sets this from the
+    /// visible viewport height (defaults to `DEFAULT_PAGE_LINES`).
+    page_lines: usize,
 }
 
 /// Detect the language ID for a file path based on its extension.
@@ -119,9 +122,9 @@ pub fn detect_language_id(path: &std::path::Path) -> Option<String> {
 }
 
 impl Document {
-    /// Number of lines to move for PageUp/PageDown until the GUI can supply the
-    /// actual viewport height.
-    const PAGE_LINES: isize = 25;
+    /// Default number of lines PageUp/PageDown move when the GUI has not
+    /// supplied the actual viewport height.
+    const DEFAULT_PAGE_LINES: usize = 25;
 
     /// Create a new empty document (untitled)
     pub fn new() -> Self {
@@ -143,6 +146,7 @@ impl Document {
             language_id: None,
             is_saving: false,
             disk_modified: None,
+            page_lines: Self::DEFAULT_PAGE_LINES,
         }
     }
 
@@ -745,6 +749,12 @@ impl Document {
         self.apply_transaction(transaction);
     }
 
+    /// Set how many lines PageUp/PageDown move (called by the GUI with the
+    /// number of visible rows in the editor viewport).
+    pub fn set_page_lines(&mut self, lines: usize) {
+        self.page_lines = lines.max(1);
+    }
+
     /// Move cursor in a direction
     pub fn move_cursor(&mut self, movement: Movement, extend_selection: bool) {
         let positions: Vec<usize> = self.selections.iter().map(|s| s.cursor()).collect();
@@ -758,8 +768,8 @@ impl Document {
                 Movement::Down => self.move_vertically(current, 1),
                 Movement::Home => self.line_start(current),
                 Movement::End => self.line_end(current),
-                Movement::PageUp => self.move_vertically(current, -Self::PAGE_LINES),
-                Movement::PageDown => self.move_vertically(current, Self::PAGE_LINES),
+                Movement::PageUp => self.move_vertically(current, -(self.page_lines as isize)),
+                Movement::PageDown => self.move_vertically(current, self.page_lines as isize),
                 Movement::DocumentStart => 0,
                 Movement::DocumentEnd => self.len(),
                 Movement::WordLeft => self.prev_word_boundary(current),
@@ -1639,6 +1649,28 @@ mod tests {
         let (line, col) = doc.cursor_line_col();
         assert_eq!(line, 0);
         assert_eq!(col, 2); // 'h', 'é'
+    }
+
+    #[test]
+    fn test_page_up_down_uses_configured_page_lines() {
+        let text: String = (0..100).map(|i| format!("line{}\n", i)).collect();
+        let mut doc = Document::from_text(&text, None);
+        doc.set_selections(vec![Selection::at(doc.len())]); // last line
+
+        doc.set_page_lines(10);
+        doc.move_cursor(Movement::PageUp, false);
+        let (line, _) = doc.cursor_line_col();
+        assert_eq!(line, 90); // cursor starts on line 100 (after trailing \n)
+
+        doc.move_cursor(Movement::PageDown, false);
+        let (line, _) = doc.cursor_line_col();
+        assert_eq!(line, 100);
+
+        // Zero/one is clamped to at least one line.
+        doc.set_page_lines(0);
+        doc.move_cursor(Movement::PageUp, false);
+        let (line, _) = doc.cursor_line_col();
+        assert_eq!(line, 99);
     }
 
     #[test]
