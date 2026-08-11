@@ -34,8 +34,6 @@ pub struct DocumentSettings {
     pub show_line_numbers: bool,
     /// Highlight the current line
     pub highlight_current_line: bool,
-    /// Show minimap
-    pub show_minimap: bool,
 }
 
 impl Default for DocumentSettings {
@@ -46,7 +44,6 @@ impl Default for DocumentSettings {
             word_wrap: "off".to_string(),
             show_line_numbers: true,
             highlight_current_line: true,
-            show_minimap: true,
         }
     }
 }
@@ -122,6 +119,10 @@ pub fn detect_language_id(path: &std::path::Path) -> Option<String> {
 }
 
 impl Document {
+    /// Number of lines to move for PageUp/PageDown until the GUI can supply the
+    /// actual viewport height.
+    const PAGE_LINES: isize = 25;
+
     /// Create a new empty document (untitled)
     pub fn new() -> Self {
         let rope = Rope::new();
@@ -177,8 +178,13 @@ impl Document {
         self.rope.to_string()
     }
 
-    /// Get a slice of text by byte range
+    /// Get a slice of text by byte range.
+    ///
+    /// Non-char-boundary offsets are floored to the previous boundary so this
+    /// never panics on misaligned byte indices.
     pub fn slice(&self, start: usize, end: usize) -> String {
+        let start = self.floor_char_boundary(start.min(self.len()));
+        let end = self.floor_char_boundary(end.min(self.len()).max(start));
         let char_start = self.rope.byte_to_char(start);
         let char_end = self.rope.byte_to_char(end);
         self.rope.slice(char_start..char_end).to_string()
@@ -496,6 +502,88 @@ impl Document {
         self.selections = vec![Selection::at(new_pos)];
     }
 
+    /// Toggle a line comment for the current line or selected lines (Ctrl+/).
+    pub fn toggle_comment(&mut self) {
+        if self.selections.is_empty() {
+            return;
+        }
+        let prefix = match self.language_id.as_deref() {
+            Some("python")
+            | Some("yaml")
+            | Some("toml")
+            | Some("sh")
+            | Some("bash")
+            | Some("ini")
+            | Some("conf") => "# ",
+            Some("html") | Some("xml") | Some("svg") => "<!-- ",
+            Some("lua") | Some("sql") => "-- ",
+            _ => "// ",
+        };
+        let prefix_trim = prefix.trim_end();
+        let prefix_len = prefix.len();
+        let trim_len = prefix_trim.len();
+
+        let mut transaction = Transaction::new();
+        let mut sorted: Vec<(usize, Selection)> =
+            self.selections.iter().copied().enumerate().collect();
+        sorted.sort_by_key(|(_, sel)| std::cmp::Reverse(sel.start()));
+
+        for (idx, sel) in sorted {
+            let (start, end) = sel.range();
+            let start_line = self.rope.byte_to_line(start);
+            let end_line = self.rope.byte_to_line(end.max(start));
+            let mut new_cursor = start;
+            let mut changed = false;
+
+            for line in (start_line..=end_line).rev() {
+                let line_start = self.rope.line_to_byte(line);
+                let line_text = self.line(line);
+                let display = line_text.trim_end_matches(['\n', '\r']);
+                if display.is_empty() {
+                    continue;
+                }
+                let leading_ws = display
+                    .bytes()
+                    .take_while(|b| b.is_ascii_whitespace())
+                    .count();
+                let after_ws = line_start + leading_ws;
+
+                if display[leading_ws..].starts_with(prefix_trim) {
+                    let rest = &display[leading_ws + trim_len..];
+                    let has_space = rest.starts_with(' ');
+                    let delete_len = trim_len + if has_space { 1 } else { 0 };
+                    let deleted_text = self.slice(after_ws, after_ws + delete_len);
+                    transaction.add_operation(crate::transaction::Operation::Delete {
+                        from: after_ws,
+                        to: after_ws + delete_len,
+                        deleted_text,
+                    });
+                    if line == start_line {
+                        new_cursor = new_cursor.saturating_sub(delete_len);
+                    }
+                    changed = true;
+                } else {
+                    transaction.add_operation(crate::transaction::Operation::Insert {
+                        at: after_ws,
+                        text: prefix.to_string(),
+                    });
+                    if line == start_line {
+                        new_cursor += prefix_len;
+                    }
+                    changed = true;
+                }
+            }
+
+            if changed {
+                self.selections[idx] = Selection::at(new_cursor);
+            }
+        }
+
+        if !transaction.is_empty() {
+            self.apply_transaction(transaction);
+        }
+    }
+
     /// Replace the entire document content as a single undoable transaction.
     pub fn replace_whole_text(&mut self, new_text: String) {
         let old_text = self.text();
@@ -549,7 +637,7 @@ impl Document {
         self.apply_transaction(transaction);
 
         let new_pos = prev_line_start + cursor_offset.min(cur_content.len());
-        self.selections = vec![Selection::at(new_pos)];
+        self.selections = vec![Selection::at(self.floor_char_boundary(new_pos))];
     }
 
     /// Move the current line down (Alt+Down)
@@ -591,7 +679,7 @@ impl Document {
         self.apply_transaction(transaction);
 
         let new_pos = moved_line_start + cursor_offset.min(cur_content.len());
-        self.selections = vec![Selection::at(new_pos)];
+        self.selections = vec![Selection::at(self.floor_char_boundary(new_pos))];
     }
 
     /// Insert a newline (Enter key)
@@ -618,11 +706,15 @@ impl Document {
 
             // Check if we should add extra indent
             let trimmed = current_line.trim();
-            let extra_indent =
+            let extra_indent: String =
                 if trimmed.ends_with('{') || trimmed.ends_with(':') || trimmed.ends_with('(') {
-                    "    " // 4 spaces
+                    if self.settings.use_spaces {
+                        " ".repeat(self.settings.tab_size)
+                    } else {
+                        "	".to_string()
+                    }
                 } else {
-                    ""
+                    String::new()
                 };
 
             // If there's a selection, delete it first
@@ -666,8 +758,8 @@ impl Document {
                 Movement::Down => self.move_vertically(current, 1),
                 Movement::Home => self.line_start(current),
                 Movement::End => self.line_end(current),
-                Movement::PageUp => self.move_vertically(current, -20),
-                Movement::PageDown => self.move_vertically(current, 20),
+                Movement::PageUp => self.move_vertically(current, -Self::PAGE_LINES),
+                Movement::PageDown => self.move_vertically(current, Self::PAGE_LINES),
                 Movement::DocumentStart => 0,
                 Movement::DocumentEnd => self.len(),
                 Movement::WordLeft => self.prev_word_boundary(current),
@@ -692,12 +784,12 @@ impl Document {
         &self.selections
     }
 
-    /// Get the primary cursor position as (line, column in bytes)
+    /// Get the primary cursor position as (line, column in Unicode chars).
     pub fn cursor_line_col(&self) -> (usize, usize) {
-        let cursor = self.primary_selection().cursor();
+        let cursor = self.floor_char_boundary(self.primary_selection().cursor());
         let line = self.rope.byte_to_line(cursor);
-        let line_start = self.rope.line_to_byte(line);
-        let col = cursor - line_start;
+        let line_start_byte = self.rope.line_to_byte(line);
+        let col = self.rope.byte_to_char(cursor) - self.rope.byte_to_char(line_start_byte);
         (line, col)
     }
 
@@ -751,7 +843,7 @@ impl Document {
     /// Undo the last transaction
     pub fn undo(&mut self) {
         if let Some(inverse) = self.history.undo() {
-            self.apply_raw_transaction(inverse);
+            self.apply_raw_transaction(&inverse);
             self.modified = self.history.current_revision() != self.last_saved_rev;
             self.clamp_selections();
         }
@@ -760,7 +852,7 @@ impl Document {
     /// Redo the last undone transaction
     pub fn redo(&mut self) {
         if let Some(transaction) = self.history.redo() {
-            self.apply_raw_transaction(transaction);
+            self.apply_raw_transaction(&transaction);
             self.modified = self.history.current_revision() != self.last_saved_rev;
             self.clamp_selections();
         }
@@ -823,7 +915,7 @@ impl Document {
             return;
         }
 
-        self.apply_raw_transaction(transaction.clone());
+        self.apply_raw_transaction(&transaction);
         self.history.push_grouped(transaction);
         self.modified = self.history.current_revision() != self.last_saved_rev;
     }
@@ -837,14 +929,13 @@ impl Document {
     /// Operations must be added to the transaction in reverse position order
     /// (highest byte index first) so that applying them forward maintains
     /// index validity across multiple cursors.
-    fn apply_raw_transaction(&mut self, transaction: Transaction) {
-        let ops: Vec<_> = transaction.operations().to_vec();
-        for op in ops {
+    fn apply_raw_transaction(&mut self, transaction: &Transaction) {
+        for op in transaction.operations() {
             match op {
                 crate::transaction::Operation::Insert { at, text } => {
                     // Convert byte offset to char index for ropey
-                    let char_idx = self.rope.byte_to_char(at);
-                    self.rope.insert(char_idx, &text);
+                    let char_idx = self.rope.byte_to_char(*at);
+                    self.rope.insert(char_idx, text);
                 }
                 crate::transaction::Operation::Delete {
                     from,
@@ -852,8 +943,8 @@ impl Document {
                     deleted_text: _,
                 } => {
                     // Convert byte offsets to char indices for ropey
-                    let char_from = self.rope.byte_to_char(from);
-                    let char_to = self.rope.byte_to_char(to);
+                    let char_from = self.rope.byte_to_char(*from);
+                    let char_to = self.rope.byte_to_char(*to);
                     if char_from < char_to {
                         self.rope.remove(char_from..char_to);
                     }
@@ -865,12 +956,12 @@ impl Document {
                     text,
                 } => {
                     // Convert byte offsets to char indices for ropey
-                    let char_from = self.rope.byte_to_char(from);
-                    let char_to = self.rope.byte_to_char(to);
+                    let char_from = self.rope.byte_to_char(*from);
+                    let char_to = self.rope.byte_to_char(*to);
                     if char_from < char_to {
                         self.rope.remove(char_from..char_to);
                     }
-                    self.rope.insert(char_from, &text);
+                    self.rope.insert(char_from, text);
                 }
             }
         }
@@ -898,6 +989,19 @@ impl Document {
         }
     }
 
+    /// Floor `pos` to the nearest char boundary at or before it.
+    /// If `pos` is already a boundary (or at the doc end) it is returned unchanged.
+    fn floor_char_boundary(&self, pos: usize) -> usize {
+        if pos == 0 || pos >= self.len() {
+            return pos;
+        }
+        // The byte at a boundary is never a UTF-8 continuation byte.
+        if (self.rope.byte(pos) & 0xC0) != 0x80 {
+            return pos;
+        }
+        self.prev_char_boundary(pos)
+    }
+
     fn next_char_boundary(&self, pos: usize) -> usize {
         if pos >= self.len() {
             return self.len();
@@ -922,7 +1026,9 @@ impl Document {
             .trim_end_matches('\r')
             .len();
         let col = pos - self.rope.line_to_byte(current_line);
-        line_start + display_len.min(col)
+        let new_pos = line_start + display_len.min(col);
+        // Snap to a valid UTF-8 boundary so later rope byte_to_char calls don't panic.
+        self.floor_char_boundary(new_pos)
     }
 
     fn line_start(&self, pos: usize) -> usize {
@@ -1477,5 +1583,80 @@ mod tests {
         assert_eq!(doc.primary_selection().cursor(), 5); // start of "documents"
         doc.move_cursor(Movement::WordLeft, false);
         assert_eq!(doc.primary_selection().cursor(), 0); // start of "self"
+    }
+
+    #[test]
+    fn test_move_vertically_snaps_to_char_boundary() {
+        // Line 0: "a" (byte 0), line 1: "é" (bytes 2-3). Moving down from
+        // the end of line 0 must not land inside the two-byte "é".
+        let mut doc = Document::from_text("a\né", None);
+        doc.set_selections(vec![Selection::at(1)]);
+        doc.move_cursor(Movement::Down, false);
+        assert_eq!(doc.primary_selection().cursor(), 2);
+    }
+
+    #[test]
+    fn test_move_line_down_with_multibyte_line() {
+        // Regression test: moving a multibyte line down must not panic and must
+        // leave the cursor on a valid char boundary.
+        let mut doc = Document::from_text("a\n🎉", None);
+        doc.set_selections(vec![Selection::at(1)]); // end of "a"
+        doc.move_line_down();
+        assert_eq!(doc.primary_selection().cursor(), 6); // end of document
+        assert_eq!(doc.text(), "🎉\na");
+    }
+
+    #[test]
+    fn test_insert_newline_uses_settings_indent() {
+        let mut doc = Document::from_text("fn main() {", None);
+        doc.settings.use_spaces = false;
+        doc.settings.tab_size = 4;
+        doc.set_selections(vec![Selection::at(doc.len() - 1)]); // before {
+        doc.insert_newline();
+        assert_eq!(doc.text(), "fn main() \n\t{");
+
+        let mut doc2 = Document::from_text("fn main() {", None);
+        doc2.settings.use_spaces = true;
+        doc2.settings.tab_size = 2;
+        doc2.set_selections(vec![Selection::at(doc2.len() - 1)]);
+        doc2.insert_newline();
+        assert_eq!(doc2.text(), "fn main() \n  {");
+    }
+
+    #[test]
+    fn test_slice_floors_non_boundary_offsets() {
+        let doc = Document::from_text("héllo", None); // é occupies bytes 1-2
+        // Byte 2 is inside "é"; slice must floor both ends and return "é".
+        assert_eq!(doc.slice(1, 3), "é");
+        // End before start is clamped to an empty range.
+        assert_eq!(doc.slice(2, 1), "");
+    }
+
+    #[test]
+    fn test_cursor_line_col_is_char_column() {
+        let mut doc = Document::from_text("héllo", None);
+        doc.set_selections(vec![Selection::at(3)]); // after "él"
+        let (line, col) = doc.cursor_line_col();
+        assert_eq!(line, 0);
+        assert_eq!(col, 2); // 'h', 'é'
+    }
+
+    #[test]
+    fn test_toggle_comment_basic() {
+        let mut doc = Document::from_text("hello\nworld", None);
+        doc.set_selections(vec![Selection::at(0)]);
+        doc.toggle_comment();
+        assert_eq!(doc.text(), "// hello\nworld");
+        doc.toggle_comment();
+        assert_eq!(doc.text(), "hello\nworld");
+    }
+
+    #[test]
+    fn test_toggle_comment_respects_language() {
+        let mut doc = Document::from_text("print('hi')", None);
+        doc.language_id = Some("python".to_string());
+        doc.set_selections(vec![Selection::at(0)]);
+        doc.toggle_comment();
+        assert_eq!(doc.text(), "# print('hi')");
     }
 }

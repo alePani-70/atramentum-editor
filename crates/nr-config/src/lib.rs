@@ -10,7 +10,7 @@ mod settings;
 pub use keybindings::{Action, KeyBindings, KeyChord};
 pub use session::{DocumentState, Session};
 pub use settings::{
-    EditorSettings, FileSettings, LSPSettings, SearchSettings, Settings, ThemeSettings, UISettings,
+    EditorSettings, FileSettings, SearchSettings, Settings, ThemeSettings, UISettings,
 };
 
 use std::path::{Path, PathBuf};

@@ -101,9 +101,8 @@ impl Encoding {
                     .collect();
                 chars
                     .iter()
-                    .filter_map(|&c| char::from_u32(c))
-                    .collect::<String>()
-                    .into()
+                    .map(|&c| char::from_u32(c))
+                    .collect::<Option<String>>()
             }
             Encoding::Utf32Be => {
                 // Strip BOM if present
@@ -121,9 +120,8 @@ impl Encoding {
                     .collect();
                 chars
                     .iter()
-                    .filter_map(|&c| char::from_u32(c))
-                    .collect::<String>()
-                    .into()
+                    .map(|&c| char::from_u32(c))
+                    .collect::<Option<String>>()
             }
             Encoding::Latin1 => Some(bytes.iter().map(|&b| b as char).collect()),
             Encoding::Windows1252 => {
@@ -160,6 +158,7 @@ impl Encoding {
                                 0x9C => '\u{0153}', // Latin small ligature oe
                                 0x9E => '\u{017E}', // Latin small z with caron
                                 0x9F => '\u{0178}', // Latin capital Y with diaeresis
+                                0x81 | 0x8D | 0x8F | 0x90 | 0x9D => '\u{FFFD}', // undefined
                                 _ => b as char,
                             }
                         })
@@ -194,14 +193,14 @@ impl Encoding {
                 bytes
             }
             Encoding::Utf32Le => {
-                let mut bytes = Vec::new();
+                let mut bytes = vec![0xFF, 0xFE, 0x00, 0x00];
                 for ch in text.chars() {
                     bytes.extend_from_slice(&(ch as u32).to_le_bytes());
                 }
                 bytes
             }
             Encoding::Utf32Be => {
-                let mut bytes = Vec::new();
+                let mut bytes = vec![0x00, 0x00, 0xFE, 0xFF];
                 for ch in text.chars() {
                     bytes.extend_from_slice(&(ch as u32).to_be_bytes());
                 }
@@ -412,3 +411,35 @@ mod tests {
         assert_eq!(text, "hi");
     }
 }
+
+    #[test]
+    fn test_utf32le_roundtrip_without_initial_bom() {
+        // Saving UTF-32 LE must produce a BOM so the file can be reopened.
+        let text = "ab";
+        let encoded = Encoding::Utf32Le.encode_from_utf8(text);
+        assert!(encoded.starts_with(&[0xFF, 0xFE, 0x00, 0x00]));
+        assert_eq!(Encoding::Utf32Le.decode_to_utf8(&encoded).unwrap(), text);
+    }
+
+    #[test]
+    fn test_utf32be_roundtrip_without_initial_bom() {
+        let text = "ab";
+        let encoded = Encoding::Utf32Be.encode_from_utf8(text);
+        assert!(encoded.starts_with(&[0x00, 0x00, 0xFE, 0xFF]));
+        assert_eq!(Encoding::Utf32Be.decode_to_utf8(&encoded).unwrap(), text);
+    }
+
+    #[test]
+    fn test_utf32_decode_invalid_scalar_returns_none() {
+        // 0xD800 is a surrogate and not a valid Unicode scalar.
+        let bytes = [0x00, 0xD8, 0x00, 0x00]; // LE
+        assert!(Encoding::Utf32Le.decode_to_utf8(&bytes).is_none());
+    }
+
+    #[test]
+    fn test_windows1252_undefined_bytes_use_replacement() {
+        for &b in &[0x81u8, 0x8D, 0x8F, 0x90, 0x9D] {
+            let decoded = Encoding::Windows1252.decode_to_utf8(&[b]).unwrap();
+            assert_eq!(decoded, "\u{FFFD}", "byte 0x{:02X} should be replacement", b);
+        }
+    }

@@ -351,7 +351,7 @@ impl NotepadRustApp {
             self.close_tab(id);
         }
         if let Some(path_str) = copy_path {
-            self.internal_clipboard = path_str;
+            self.copy_to_clipboard(&path_str);
         }
 
         // --- Fixed bottom area ---

@@ -2173,7 +2173,7 @@ checksum = "2bf50223579dc7cdcfb3bfcacf7069ff68243f8c363f62ffa99cf000a6b9c451"
 
 [[package]]
 name = "notepad-rust"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "anyhow",
  "arboard",
@@ -2202,7 +2202,7 @@ dependencies = [
 
 [[package]]
 name = "nr-config"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "dirs",
  "serde",
@@ -2214,7 +2214,7 @@ dependencies = [
 
 [[package]]
 name = "nr-core"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "proptest",
  "ropey",
@@ -2223,7 +2223,7 @@ dependencies = [
 
 [[package]]
 name = "nr-format"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "serde",
  "serde_json",
@@ -2232,7 +2232,7 @@ dependencies = [
 
 [[package]]
 name = "nr-search"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "memchr",
  "regex",
@@ -2242,7 +2242,7 @@ dependencies = [
 
 [[package]]
 name = "nr-theme"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "ecolor",
  "serde",

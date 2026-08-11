@@ -505,9 +505,12 @@ impl NotepadRustApp {
     pub fn preferences_dialog(&mut self, ctx: &egui::Context) {
         let mut should_commit = false;
         let mut should_close = false;
-        // Edit a local copy: changes are only committed on OK, so Cancel
-        // leaves the live settings untouched.
-        let mut settings = self.config.settings.clone();
+        // Edit a persistent copy: changes are only committed on OK, so Cancel
+        // leaves the live settings untouched, and edits survive across frames.
+        let mut settings = self
+            .prefs_settings_edit
+            .take()
+            .unwrap_or_else(|| self.config.settings.clone());
         let sep = self.theme_manager.active_theme().separator_color();
 
         egui::Window::new("Preferences")
@@ -608,6 +611,8 @@ impl NotepadRustApp {
 
         if should_commit {
             self.config.settings = settings;
+            // Persist the theme that was live-previewed.
+            self.config.settings.theme.name = self.theme_manager.active_theme().name.clone();
             // Apply editor settings to active document
             if let Some(id) = self.active_doc {
                 if let Some(doc) = self.documents.get_mut(&id) {
@@ -615,17 +620,27 @@ impl NotepadRustApp {
                     doc.settings.tab_size = self.config.settings.editor.tab_size;
                 }
             }
-            // Apply font size
+            // Apply font size and editor view toggles.
             self.font_size = self.config.settings.editor.font_size;
+            self.word_wrap = self.config.settings.editor.word_wrap != "off";
+            self.show_line_numbers = self.config.settings.editor.line_numbers;
+            self.highlight_current_line = self.config.settings.editor.highlight_current_line;
+            self.toolbar_visible = self.config.settings.ui.show_toolbar;
+            self.show_status_bar = self.config.settings.ui.show_status_bar;
             // Theme change (if any) is confirmed now.
             self.prefs_theme_backup = None;
+            self.prefs_settings_edit = None;
             self.config.save();
             self.set_status("Preferences saved");
         } else if should_close {
-            // Cancelled: revert any theme preview.
+            // Cancelled: revert any theme preview and discard settings edits.
             if let Some(name) = self.prefs_theme_backup.take() {
                 let _ = self.theme_manager.set_active(&name);
             }
+            self.prefs_settings_edit = None;
+        } else {
+            // Dialog stays open: keep the editing copy for the next frame.
+            self.prefs_settings_edit = Some(settings);
         }
 
         if should_close {

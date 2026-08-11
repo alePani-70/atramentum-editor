@@ -84,6 +84,7 @@ pub enum Action {
     // File operations
     NewFile,
     OpenFile,
+    OpenFolder,
     Save,
     SaveAs,
     SaveAll,
@@ -112,7 +113,6 @@ pub enum Action {
     ToggleSidebar,
     ToggleToolbar,
     ToggleStatusBar,
-    ToggleMinimap,
     ToggleWordWrap,
     ToggleLineNumbers,
     ZoomIn,
@@ -170,6 +170,7 @@ impl Action {
         match self {
             Action::NewFile => "New File",
             Action::OpenFile => "Open File",
+            Action::OpenFolder => "Open Folder",
             Action::Save => "Save",
             Action::SaveAs => "Save As",
             Action::SaveAll => "Save All",
@@ -192,7 +193,6 @@ impl Action {
             Action::ToggleSidebar => "Toggle Sidebar",
             Action::ToggleToolbar => "Toggle Toolbar",
             Action::ToggleStatusBar => "Toggle Status Bar",
-            Action::ToggleMinimap => "Toggle Minimap",
             Action::ToggleWordWrap => "Toggle Word Wrap",
             Action::ToggleLineNumbers => "Toggle Line Numbers",
             Action::ZoomIn => "Zoom In",
@@ -240,8 +240,8 @@ impl Action {
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 #[serde(default)]
 pub struct KeyBindings {
-    /// Map from key chord string (e.g., "Ctrl+S") to action name
-    pub bindings: HashMap<String, String>,
+    /// Map from key chord string (e.g., "Ctrl+S") to action
+    pub bindings: HashMap<String, Action>,
 }
 
 impl KeyBindings {
@@ -250,55 +250,55 @@ impl KeyBindings {
         let mut bindings = HashMap::new();
 
         // File
-        bindings.insert("Ctrl+N".to_string(), "NewFile".to_string());
-        bindings.insert("Ctrl+O".to_string(), "OpenFile".to_string());
-        bindings.insert("Ctrl+S".to_string(), "Save".to_string());
-        bindings.insert("Ctrl+Shift+S".to_string(), "SaveAs".to_string());
-        bindings.insert("Ctrl+W".to_string(), "CloseTab".to_string());
+        bindings.insert("Ctrl+N".to_string(), Action::NewFile);
+        bindings.insert("Ctrl+O".to_string(), Action::OpenFile);
+        bindings.insert("Ctrl+Shift+O".to_string(), Action::OpenFolder);
+        bindings.insert("Ctrl+S".to_string(), Action::Save);
+        bindings.insert("Ctrl+Shift+S".to_string(), Action::SaveAs);
+        bindings.insert("Ctrl+W".to_string(), Action::CloseTab);
 
         // Edit
-        bindings.insert("Ctrl+Z".to_string(), "Undo".to_string());
-        bindings.insert("Ctrl+Y".to_string(), "Redo".to_string());
-        bindings.insert("Ctrl+Shift+Z".to_string(), "Redo".to_string());
-        bindings.insert("Ctrl+X".to_string(), "Cut".to_string());
-        bindings.insert("Ctrl+C".to_string(), "Copy".to_string());
-        bindings.insert("Ctrl+V".to_string(), "Paste".to_string());
-        bindings.insert("Ctrl+A".to_string(), "SelectAll".to_string());
+        bindings.insert("Ctrl+Z".to_string(), Action::Undo);
+        bindings.insert("Ctrl+Y".to_string(), Action::Redo);
+        bindings.insert("Ctrl+Shift+Z".to_string(), Action::Redo);
+        bindings.insert("Ctrl+X".to_string(), Action::Cut);
+        bindings.insert("Ctrl+C".to_string(), Action::Copy);
+        bindings.insert("Ctrl+V".to_string(), Action::Paste);
+        bindings.insert("Ctrl+A".to_string(), Action::SelectAll);
 
         // Search
-        bindings.insert("Ctrl+F".to_string(), "Find".to_string());
-        bindings.insert("Ctrl+H".to_string(), "Replace".to_string());
-        bindings.insert("F3".to_string(), "FindNext".to_string());
-        bindings.insert("Shift+F3".to_string(), "FindPrevious".to_string());
-        bindings.insert("Ctrl+G".to_string(), "GoToLine".to_string());
-        bindings.insert("Ctrl+Shift+F".to_string(), "FindInFiles".to_string());
+        bindings.insert("Ctrl+F".to_string(), Action::Find);
+        bindings.insert("Ctrl+H".to_string(), Action::Replace);
+        bindings.insert("F3".to_string(), Action::FindNext);
+        bindings.insert("Shift+F3".to_string(), Action::FindPrevious);
+        bindings.insert("Ctrl+G".to_string(), Action::GoToLine);
+        bindings.insert("Ctrl+Shift+F".to_string(), Action::FindInFiles);
 
         // View
-        bindings.insert("Ctrl+Shift+L".to_string(), "ToggleSidebar".to_string());
-        bindings.insert("Ctrl+=".to_string(), "ZoomIn".to_string());
-        bindings.insert("Ctrl++".to_string(), "ZoomIn".to_string());
-        bindings.insert("Ctrl+-".to_string(), "ZoomOut".to_string());
-        bindings.insert("Ctrl+0".to_string(), "ZoomReset".to_string());
+        bindings.insert("Ctrl+Shift+L".to_string(), Action::ToggleSidebar);
+        bindings.insert("Ctrl+=".to_string(), Action::ZoomIn);
+        bindings.insert("Ctrl++".to_string(), Action::ZoomIn);
+        bindings.insert("Ctrl+-".to_string(), Action::ZoomOut);
+        bindings.insert("Ctrl+0".to_string(), Action::ZoomReset);
 
         // Editing
-        bindings.insert("Ctrl+/".to_string(), "ToggleComment".to_string());
-        bindings.insert("Ctrl+D".to_string(), "DuplicateLine".to_string());
-        bindings.insert("Ctrl+Shift+K".to_string(), "DeleteLine".to_string());
-        bindings.insert("Alt+Up".to_string(), "MoveLineUp".to_string());
-        bindings.insert("Alt+Down".to_string(), "MoveLineDown".to_string());
+        bindings.insert("Ctrl+D".to_string(), Action::DuplicateLine);
+        bindings.insert("Ctrl+Shift+K".to_string(), Action::DeleteLine);
+        bindings.insert("Alt+Up".to_string(), Action::MoveLineUp);
+        bindings.insert("Alt+Down".to_string(), Action::MoveLineDown);
 
         Self { bindings }
     }
 
     /// Look up an action for a key chord. The chord string is normalized
     /// first, so "ctrl+s", "Shift+Ctrl+S", etc. match canonical entries.
-    pub fn get_action(&self, chord: &str) -> Option<&str> {
+    pub fn get_action(&self, chord: &str) -> Option<&Action> {
         if let Some(parsed) = KeyChord::parse(chord) {
             if let Some(action) = self.bindings.get(&parsed.format()) {
-                return Some(action.as_str());
+                return Some(action);
             }
         }
-        self.bindings.get(chord).map(|s| s.as_str())
+        self.bindings.get(chord)
     }
 }
 
@@ -349,8 +349,8 @@ mod tests {
     #[test]
     fn get_action_normalizes_lookup() {
         let kb = KeyBindings::with_defaults();
-        assert_eq!(kb.get_action("ctrl+s"), Some("Save"));
-        assert_eq!(kb.get_action("shift+ctrl+s"), Some("SaveAs"));
-        assert_eq!(kb.get_action("Ctrl++"), Some("ZoomIn"));
+        assert_eq!(kb.get_action("ctrl+s"), Some(&Action::Save));
+        assert_eq!(kb.get_action("shift+ctrl+s"), Some(&Action::SaveAs));
+        assert_eq!(kb.get_action("Ctrl++"), Some(&Action::ZoomIn));
     }
 }

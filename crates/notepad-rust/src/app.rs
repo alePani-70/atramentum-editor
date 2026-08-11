@@ -101,8 +101,6 @@ pub struct NotepadRustApp {
     status_timeout: f64,
     /// Whether toolbar is visible
     pub toolbar_visible: bool,
-    /// Show minimap
-    pub show_minimap: bool,
     /// Show line numbers
     pub show_line_numbers: bool,
     /// Show status bar
@@ -157,6 +155,8 @@ pub struct NotepadRustApp {
     applied_theme_name: String,
     /// Theme active before the preferences dialog changed it (for Cancel revert)
     pub prefs_theme_backup: Option<String>,
+    /// Settings editing copy while the preferences dialog is open
+    pub prefs_settings_edit: Option<nr_config::Settings>,
     /// A window close was requested while documents had unsaved changes
     quit_pending: bool,
     /// Close All was interrupted by a modified document; resume after the prompt
@@ -173,6 +173,13 @@ pub struct NotepadRustApp {
     window_had_focus: bool,
 }
 
+/// Apply a theme change to a theme manager and persist the name in settings.
+fn apply_theme_change(theme_manager: &mut ThemeManager, settings: &mut nr_config::Settings, name: &str) {
+    if theme_manager.set_active(name).is_ok() {
+        settings.theme.name = name.to_string();
+    }
+}
+
 impl NotepadRustApp {
     /// Create a new application instance
     pub fn new(_cc: &eframe::CreationContext<'_>, initial_files: Vec<PathBuf>) -> Self {
@@ -184,7 +191,6 @@ impl NotepadRustApp {
         let sidebar_visible = config.session.sidebar_visible;
         let sidebar_width = config.session.sidebar_width;
         let toolbar_visible = config.settings.ui.show_toolbar;
-        let show_minimap = config.settings.editor.minimap;
         let show_line_numbers = config.settings.editor.line_numbers;
         let show_status_bar = config.settings.ui.show_status_bar;
         let highlight_current_line = config.settings.editor.highlight_current_line;
@@ -218,7 +224,6 @@ impl NotepadRustApp {
             status_message: "Ready".to_string(),
             status_timeout: 0.0,
             toolbar_visible,
-            show_minimap,
             show_line_numbers,
             show_status_bar,
             highlight_current_line,
@@ -246,6 +251,7 @@ impl NotepadRustApp {
             max_line_cache: None,
             applied_theme_name: String::new(),
             prefs_theme_backup: None,
+            prefs_settings_edit: None,
             quit_pending: false,
             close_all_pending: false,
             reload_pending: VecDeque::new(),
@@ -1330,9 +1336,14 @@ impl NotepadRustApp {
         if let Some(idx) = themes.iter().position(|&t| t == current) {
             let next_idx = (idx + 1) % themes.len();
             let next_name = themes[next_idx].to_string();
-            let _ = self.theme_manager.set_active(&next_name);
+            self.set_theme(&next_name);
             self.set_status(&format!("Theme: {}", next_name));
         }
+    }
+
+    /// Switch to a theme and persist the choice in settings.
+    pub fn set_theme(&mut self, name: &str) {
+        apply_theme_change(&mut self.theme_manager, &mut self.config.settings, name);
     }
 
     /// Update status timeout and handle global shortcuts
@@ -1412,51 +1423,8 @@ impl NotepadRustApp {
                     ..
                 } = event
                 {
-                    if modifiers.ctrl || modifiers.command {
-                        match key {
-                            egui::Key::N => self.new_document(),
-                            egui::Key::O => {
-                                if modifiers.shift {
-                                    self.open_folder_dialog();
-                                } else {
-                                    self.open_file();
-                                }
-                            }
-                            egui::Key::S => {
-                                if modifiers.shift {
-                                    self.save_as_file();
-                                } else {
-                                    self.save_file();
-                                }
-                            }
-                            egui::Key::W => self.close_active_tab(),
-                            egui::Key::F => {
-                                if modifiers.shift {
-                                    self.find_in_files_visible = true;
-                                } else {
-                                    // Always show the find bar with an empty find field.
-                                    self.show_find_bar();
-                                }
-                            }
-                            egui::Key::H => {
-                                // Always show the find bar with an empty find field.
-                                self.show_find_bar();
-                            }
-                            egui::Key::G => self.goto_line_visible = true,
-                            _ => {}
-                        }
-                    } else if !modifiers.ctrl && !modifiers.command && !modifiers.alt {
-                        match key {
-                            egui::Key::F3 => {
-                                self.commit_find_query();
-                                if modifiers.shift {
-                                    self.find_previous();
-                                } else {
-                                    self.find_next();
-                                }
-                            }
-                            _ => {}
-                        }
+                    if let Some(action) = self.action_for_key_event(*key, modifiers) {
+                        self.dispatch_action(action);
                     }
                 }
             }
@@ -1762,5 +1730,34 @@ impl eframe::App for NotepadRustApp {
 
         // Save configuration on exit
         self.config.save();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use nr_theme::ThemeManager;
+
+    #[test]
+    fn theme_change_is_persisted_in_settings() {
+        let mut theme_manager = ThemeManager::new();
+        let mut settings = nr_config::Settings::default();
+        let initial = settings.theme.name.clone();
+
+        // Changing the theme through the helper should update both the manager
+        // and the settings that will be saved to disk.
+        apply_theme_change(&mut theme_manager, &mut settings, "Monokai");
+        assert_eq!(theme_manager.active_theme().name, "Monokai");
+        assert_eq!(settings.theme.name, "Monokai");
+
+        // Invalid theme names leave both unchanged.
+        apply_theme_change(&mut theme_manager, &mut settings, "DefinitelyMissing");
+        assert_eq!(theme_manager.active_theme().name, "Monokai");
+        assert_eq!(settings.theme.name, "Monokai");
+
+        // The initial theme can be restored.
+        apply_theme_change(&mut theme_manager, &mut settings, &initial);
+        assert_eq!(theme_manager.active_theme().name, initial);
+        assert_eq!(settings.theme.name, initial);
     }
 }

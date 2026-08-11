@@ -122,7 +122,12 @@ impl NotepadRustApp {
                         let can_redo = self.active_document().map_or(false, |d| d.can_redo());
                         let has_selection = self
                             .active_document()
-                            .map_or(false, |d| d.selections().iter().any(|s| s.has_selection()));
+                            .map_or(false, |d| d.primary_selection().has_selection());
+                        let has_clipboard = !self.internal_clipboard.is_empty()
+                            || arboard::Clipboard::new()
+                                .ok()
+                                .and_then(|mut c| c.get_text().ok())
+                                .map_or(false, |t| !t.is_empty());
 
                         if ui
                             .add_enabled(can_undo, egui::Button::new("Undo       Ctrl+Z"))
@@ -161,7 +166,10 @@ impl NotepadRustApp {
                             self.copy();
                             ui.close_menu();
                         }
-                        if ui.button("Paste      Ctrl+V").clicked() {
+                        if ui
+                            .add_enabled(has_clipboard, egui::Button::new("Paste      Ctrl+V"))
+                            .clicked()
+                        {
                             self.paste();
                             ui.close_menu();
                         }
@@ -240,8 +248,11 @@ impl NotepadRustApp {
                         );
                         toggle(ui, "Toolbar", &mut self.toolbar_visible);
                         toggle(ui, "Status Bar", &mut self.show_status_bar);
-                        toggle(ui, "Minimap", &mut self.show_minimap);
-                        toggle(ui, "Word Wrap", &mut self.word_wrap);
+                        if toggle(ui, "Word Wrap", &mut self.word_wrap) {
+                            self.config.settings.editor.word_wrap =
+                                if self.word_wrap { "word".to_string() } else { "off".to_string() };
+                            self.config.save();
+                        }
                         toggle(ui, "Line Numbers", &mut self.show_line_numbers);
 
                         ui.separator();
@@ -270,7 +281,7 @@ impl NotepadRustApp {
                             for theme_name in themes {
                                 let is_active = theme_name == active;
                                 if ui.selectable_label(is_active, &theme_name).clicked() {
-                                    let _ = self.theme_manager.set_active(&theme_name);
+                                    self.set_theme(&theme_name);
                                     ui.close_menu();
                                 }
                             }
@@ -408,13 +419,17 @@ impl NotepadRustApp {
                 }
             }
             if !texts.is_empty() {
-                self.internal_clipboard = texts.join("\n");
-                // Also try system clipboard
-                if let Ok(mut clipboard) = arboard::Clipboard::new() {
-                    let _ = clipboard.set_text(self.internal_clipboard.clone());
-                }
+                self.copy_to_clipboard(&texts.join("\n"));
                 self.set_status("Copied to clipboard");
             }
+        }
+    }
+
+    /// Write text to the system clipboard (via arboard) and the internal fallback.
+    pub(crate) fn copy_to_clipboard(&mut self, text: &str) {
+        self.internal_clipboard = text.to_string();
+        if let Ok(mut clipboard) = arboard::Clipboard::new() {
+            let _ = clipboard.set_text(self.internal_clipboard.clone());
         }
     }
 

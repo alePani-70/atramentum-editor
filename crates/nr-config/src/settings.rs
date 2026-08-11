@@ -14,8 +14,6 @@ pub struct Settings {
     pub theme: ThemeSettings,
     #[serde(rename = "search")]
     pub search: SearchSettings,
-    #[serde(rename = "lsp")]
-    pub lsp: LSPSettings,
     #[serde(rename = "files")]
     pub files: FileSettings,
 }
@@ -27,7 +25,6 @@ impl Default for Settings {
             ui: UISettings::default(),
             theme: ThemeSettings::default(),
             search: SearchSettings::default(),
-            lsp: LSPSettings::default(),
             files: FileSettings::default(),
         }
     }
@@ -49,8 +46,6 @@ pub struct EditorSettings {
     pub word_wrap: String,
     /// Show line numbers
     pub line_numbers: bool,
-    /// Show minimap
-    pub minimap: bool,
     /// Highlight current line
     pub highlight_current_line: bool,
     /// Match brackets
@@ -84,7 +79,6 @@ impl Default for EditorSettings {
             use_spaces: true,
             word_wrap: "off".to_string(),
             line_numbers: true,
-            minimap: true,
             highlight_current_line: true,
             match_brackets: true,
             highlight_word: true,
@@ -183,37 +177,6 @@ impl Default for SearchSettings {
             whole_word: false,
             use_regex: false,
             preserve_case: false,
-        }
-    }
-}
-
-/// Language Server Protocol settings
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
-#[serde(default)]
-pub struct LSPSettings {
-    /// Enable LSP integration
-    pub enabled: bool,
-    /// Show diagnostics
-    pub diagnostics_enabled: bool,
-    /// Enable autocomplete
-    pub auto_complete: bool,
-    /// Enable hover information
-    pub hover_enabled: bool,
-    /// Enable go to definition
-    pub goto_definition: bool,
-    /// Format on save
-    pub format_on_save: bool,
-}
-
-impl Default for LSPSettings {
-    fn default() -> Self {
-        Self {
-            enabled: true,
-            diagnostics_enabled: true,
-            auto_complete: true,
-            hover_enabled: true,
-            goto_definition: true,
-            format_on_save: false,
         }
     }
 }

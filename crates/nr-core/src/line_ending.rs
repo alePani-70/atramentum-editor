@@ -40,9 +40,22 @@ impl LineEnding {
     /// Counts occurrences of each style and returns the most common.
     /// Defaults to LF if no line endings are found.
     pub fn detect(text: &str) -> Self {
-        let crlf_count = text.matches("\r\n").count();
-        let lf_count = text.matches('\n').count() - crlf_count;
-        let cr_count = text.matches('\r').count() - crlf_count;
+        let mut crlf_count = 0;
+        let mut lf_count = 0;
+        let mut cr_count = 0;
+        let mut chars = text.chars().peekable();
+        while let Some(c) = chars.next() {
+            if c == '\r' {
+                if chars.peek() == Some(&'\n') {
+                    crlf_count += 1;
+                    chars.next();
+                } else {
+                    cr_count += 1;
+                }
+            } else if c == '\n' {
+                lf_count += 1;
+            }
+        }
 
         if crlf_count > lf_count && crlf_count > cr_count {
             LineEnding::Crlf
@@ -78,5 +91,19 @@ impl LineEnding {
 impl Default for LineEnding {
     fn default() -> Self {
         LineEnding::Lf
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_detect_mixed_endings() {
+        assert_eq!(LineEnding::detect("a\nb\nc"), LineEnding::Lf);
+        assert_eq!(LineEnding::detect("a\r\nb\r\nc"), LineEnding::Crlf);
+        assert_eq!(LineEnding::detect("a\rb\rc"), LineEnding::Cr);
+        assert_eq!(LineEnding::detect("a\r\nb\r\nc\n"), LineEnding::Crlf);
+        assert_eq!(LineEnding::detect(""), LineEnding::Lf);
     }
 }

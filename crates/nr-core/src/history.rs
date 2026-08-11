@@ -9,6 +9,8 @@ use std::time::{Duration, Instant};
 
 /// Time threshold for grouping consecutive edits into a single undo
 const UNDO_GROUP_TIMEOUT_MS: u64 = 5000; // 5 seconds
+/// Maximum number of transactions kept in the undo stack.
+const MAX_UNDO_ENTRIES: usize = 1000;
 
 /// Manages the undo/redo history for a document
 pub struct History {
@@ -39,6 +41,7 @@ impl History {
     pub fn push(&mut self, transaction: Transaction) {
         self.redo_stack.clear();
         self.undo_stack.push(transaction);
+        self.trim_undo_stack();
         self.revision += 1;
         self.last_edit_time = Some(Instant::now());
     }
@@ -66,6 +69,7 @@ impl History {
         }
 
         self.undo_stack.push(transaction);
+        self.trim_undo_stack();
         self.revision += 1;
     }
 
@@ -109,6 +113,14 @@ impl History {
         self.revision
     }
 
+    /// Drop the oldest entries if the undo stack exceeds the size limit.
+    fn trim_undo_stack(&mut self) {
+        if self.undo_stack.len() > MAX_UNDO_ENTRIES {
+            let drop = self.undo_stack.len() - MAX_UNDO_ENTRIES;
+            self.undo_stack.drain(..drop);
+        }
+    }
+
     /// Check if we should group this edit with the previous one
     pub fn should_group(&self) -> bool {
         match self.last_edit_time {
@@ -131,5 +143,22 @@ impl History {
 impl Default for History {
     fn default() -> Self {
         Self::new()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_undo_stack_is_capped() {
+        let mut history = History::new();
+        for i in 0..MAX_UNDO_ENTRIES + 50 {
+            let mut txn = Transaction::new();
+            txn.add_operation(crate::Operation::Insert { at: i, text: "a".to_string() });
+            history.push(txn);
+        }
+        assert_eq!(history.undo_stack.len(), MAX_UNDO_ENTRIES);
+        assert!(history.can_undo());
     }
 }
