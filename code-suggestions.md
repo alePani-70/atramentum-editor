@@ -277,7 +277,12 @@ The structs are still defined but no function returns them.
 
 ## `nr-format`
 
-### 23. JSON formatter re-orders object keys (HIGH — STILL PENDING)
+### 23. JSON formatter re-orders object keys (HIGH — FIXED)
+
+> **Fixed:** enabled the `preserve_order` feature on `serde_json` so objects
+> keep their original key order instead of being sorted alphabetically. Renamed
+> and strengthened `formats_simple_object` to assert order. All 19 nr-format
+> tests pass.
 
 - **File:** `crates/nr-format/src/json.rs`
 - **Lines:** ~22-42

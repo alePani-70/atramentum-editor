@@ -51,11 +51,15 @@ mod tests {
     }
 
     #[test]
-    fn formats_simple_object() {
+    fn formats_simple_object_preserving_key_order() {
         let input = r#"{"b":2,"a":1}"#;
         let out = JsonFormatter.format(input, &settings()).unwrap();
         assert!(out.contains("\"b\": 2"));
         assert!(out.contains("\"a\": 1"));
+        // Order must be preserved; a sorted formatter would emit "a" first.
+        let b_pos = out.find("\"b\"").unwrap();
+        let a_pos = out.find("\"a\"").unwrap();
+        assert!(b_pos < a_pos, "object keys must keep their original order");
     }
 
     #[test]
