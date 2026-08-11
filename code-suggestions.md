@@ -145,7 +145,13 @@ logged with `warn!` instead.
 
 ## `nr-theme`
 
-### 15. Theme files from disk are never loaded (STILL PENDING)
+### 15. Theme files from disk are never loaded (FIXED)
+
+> **Fixed:** `NotepadRustApp::new` now loads user themes from
+> `<config_dir>/themes/*.toml` via `ThemeManager::load_from_file` (helper
+> `load_user_themes`), skipping unreadable files with a warning. Test
+> `user_themes_are_loaded_from_config_themes_dir` added. `assets/themes/`
+> remains empty (user themes live in the config dir).
 
 - **File:** `crates/nr-theme/src/lib.rs`
 - **Method:** `load_from_file`

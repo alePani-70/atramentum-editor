@@ -180,11 +180,29 @@ fn apply_theme_change(theme_manager: &mut ThemeManager, settings: &mut nr_config
     }
 }
 
+/// Load user-defined themes from `<config_dir>/themes/*.toml`, logging and
+/// skipping files that fail to parse.
+fn load_user_themes(theme_manager: &mut ThemeManager, config_dir: &std::path::Path) {
+    let themes_dir = config_dir.join("themes");
+    let Ok(entries) = std::fs::read_dir(&themes_dir) else {
+        return;
+    };
+    for entry in entries.flatten() {
+        let path = entry.path();
+        if path.extension().and_then(|e| e.to_str()) == Some("toml") {
+            if let Err(e) = theme_manager.load_from_file(&path) {
+                tracing::warn!("Skipping unreadable theme {:?}: {}", path, e);
+            }
+        }
+    }
+}
+
 impl NotepadRustApp {
     /// Create a new application instance
     pub fn new(_cc: &eframe::CreationContext<'_>, initial_files: Vec<PathBuf>) -> Self {
-        let theme_manager = ThemeManager::new();
+        let mut theme_manager = ThemeManager::new();
         let config = ConfigManager::new();
+        load_user_themes(&mut theme_manager, config.config_dir());
 
         // Apply settings from config
         let font_size = config.settings.editor.font_size;
@@ -1759,5 +1777,29 @@ mod tests {
         apply_theme_change(&mut theme_manager, &mut settings, &initial);
         assert_eq!(theme_manager.active_theme().name, initial);
         assert_eq!(settings.theme.name, initial);
+    }
+
+    #[test]
+    fn user_themes_are_loaded_from_config_themes_dir() {
+        // Unique temp dir per test run.
+        let dir = std::env::temp_dir().join(format!(
+            "notepad-rust-theme-test-{}",
+            std::process::id()
+        ));
+        let themes_dir = dir.join("themes");
+        std::fs::create_dir_all(&themes_dir).unwrap();
+        std::fs::write(themes_dir.join("custom.toml"), "name = \"My Custom\"\n").unwrap();
+        std::fs::write(themes_dir.join("not-a-theme.txt"), "name = \"Ignored\"\n").unwrap();
+        std::fs::write(themes_dir.join("broken.toml"), "this is = [ not toml\n").unwrap();
+
+        let mut theme_manager = ThemeManager::new();
+        load_user_themes(&mut theme_manager, &dir);
+
+        assert!(theme_manager.get_theme("My Custom").is_some());
+        assert!(theme_manager.get_theme("Ignored").is_none());
+        // Broken files are skipped, not fatal, and built-ins are untouched.
+        assert!(theme_manager.get_theme("Deep Sea").is_some());
+
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }
