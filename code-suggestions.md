@@ -535,19 +535,15 @@ user-triggered action, not a per-keystroke path.
 
 ---
 
-### 44. Per-frame performance: selection char count scans the selection every frame (STILL PENDING)
+### 44. Per-frame performance: selection char count scans the selection every frame (FIXED)
 
 - **File:** `crates/notepad-rust/src/status_bar.rs`
 - **Line:** ~22-24
 
-```rust
-doc.slice(start, end).chars().count()
-```
-
-This is O(selection size) every frame. Selecting all text in a 1 MB file makes
-the status bar count characters 60× per second.
-
-**Suggested fix:** cache the count keyed by `(revision, sel_start, sel_end)`.
+**Resolution:** better than caching — added `Document::slice_char_count` in
+nr-core, which computes the count from ropey's tracked char metadata
+(O(log n), no allocation, no scan), and the status bar now uses it. Covered
+by `slice_char_count_matches_slice_chars_count`.
 
 ---
 

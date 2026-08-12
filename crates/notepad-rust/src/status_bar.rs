@@ -21,7 +21,7 @@ impl NotepadRustApp {
                 let sel = doc.primary_selection();
                 let sel_chars = if sel.has_selection() {
                     let (start, end) = sel.range();
-                    doc.slice(start, end).chars().count()
+                    doc.slice_char_count(start, end)
                 } else {
                     0
                 };

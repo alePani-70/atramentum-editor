@@ -194,6 +194,17 @@ impl Document {
         self.rope.slice(char_start..char_end).to_string()
     }
 
+    /// Number of chars in the byte range `[start, end)`.
+    ///
+    /// O(log n) via ropey's tracked char counts — no allocation, unlike
+    /// `slice(start, end).chars().count()`. Non-char-boundary offsets are
+    /// floored like `slice`.
+    pub fn slice_char_count(&self, start: usize, end: usize) -> usize {
+        let start = self.floor_char_boundary(start.min(self.len()));
+        let end = self.floor_char_boundary(end.min(self.len()).max(start));
+        self.rope.byte_to_char(end) - self.rope.byte_to_char(start)
+    }
+
     /// Get a line of text by line index (0-based)
     pub fn line(&self, line_idx: usize) -> String {
         if line_idx < self.rope.len_lines() {
@@ -1245,6 +1256,18 @@ pub enum Movement {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn slice_char_count_matches_slice_chars_count() {
+        let mut doc = Document::new();
+        doc.insert("héllo wörld, 你好");
+        let len = doc.len();
+        // Whole range, mid range (multi-byte), empty range, clamped range.
+        for (start, end) in [(0, len), (1, 8), (4, 4), (len - 2, len + 100)] {
+            let expected = doc.slice(start, end).chars().count();
+            assert_eq!(doc.slice_char_count(start, end), expected, "({start}, {end})");
+        }
+    }
 
     #[test]
     fn mark_modified_flags_dirty_without_content_change() {
