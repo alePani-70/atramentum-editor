@@ -151,6 +151,8 @@ pub struct NotepadRustApp {
     pub highlighter_theme: String,
     /// Cache for Document::max_line_chars, keyed by (document, revision)
     pub max_line_cache: Option<(DocumentId, usize, usize)>,
+    /// Cache for the whole-document search text, keyed by (document, revision)
+    find_text_cache: Option<(DocumentId, usize, String)>,
     /// Theme whose style was last applied to egui (avoids re-applying every frame)
     applied_theme_name: String,
     /// Theme active before the preferences dialog changed it (for Cancel revert)
@@ -284,6 +286,7 @@ impl NotepadRustApp {
             highlighter: None,
             highlighter_theme: String::new(),
             max_line_cache: None,
+            find_text_cache: None,
             applied_theme_name: String::new(),
             prefs_theme_backup: None,
             prefs_settings_edit: None,
@@ -1179,27 +1182,44 @@ impl NotepadRustApp {
         self.active_doc.and_then(|id| self.documents.get(&id))
     }
 
+    /// Text of a document for searching, cloning the rope only when the
+    /// document changed since the last search (keyed by revision).
+    fn search_text(&mut self, id: DocumentId) -> Option<&str> {
+        let rev = self.documents.get(&id)?.revision();
+        let fresh = matches!(&self.find_text_cache, Some((cid, crev, _)) if *cid == id && *crev == rev);
+        if !fresh {
+            let text = self.documents.get(&id)?.text();
+            self.find_text_cache = Some((id, rev, text));
+        }
+        self.find_text_cache.as_ref().map(|(_, _, t)| t.as_str())
+    }
+
     /// Find next occurrence starting from `from`, wrapping to the document start if needed.
     fn find_next_from(&mut self, from: usize) {
         if self.find_query.is_empty() {
             return;
         }
         let Some(id) = self.active_doc else { return };
-        let Some(doc) = self.documents.get_mut(&id) else {
+        if !self.documents.contains_key(&id) {
             return;
-        };
-        let text = doc.text();
+        }
+        let query = self.find_query.clone();
         let options = nr_search::SearchOptions {
             case_sensitive: self.find_case_sensitive,
             ..Default::default()
         };
-        // SearchEngine::find_next wraps around internally (wrap defaults to true).
-        let result = nr_search::SearchEngine::find_next(&text, &self.find_query, from, options)
-            .ok()
-            .flatten();
+        let result = {
+            let Some(text) = self.search_text(id) else { return };
+            // SearchEngine::find_next wraps around internally (wrap defaults to true).
+            nr_search::SearchEngine::find_next(text, &query, from, options)
+                .ok()
+                .flatten()
+        };
         if let Some(r) = result {
             // anchor=end, head=start so the cursor (head) sits at the start of the match.
-            doc.set_selections(vec![nr_core::Selection::new(r.end, r.start)]);
+            if let Some(doc) = self.documents.get_mut(&id) {
+                doc.set_selections(vec![nr_core::Selection::new(r.end, r.start)]);
+            }
             self.scroll_to_cursor = true;
         }
     }
@@ -1226,23 +1246,31 @@ impl NotepadRustApp {
             return;
         }
         let Some(id) = self.active_doc else { return };
-        let Some(doc) = self.documents.get_mut(&id) else {
+        // Search before the start of the current selection so we don't re-find it.
+        let Some(from) = self
+            .documents
+            .get(&id)
+            .map(|doc| doc.primary_selection().start())
+        else {
             return;
         };
-        // Search before the start of the current selection so we don't re-find it.
-        let from = doc.primary_selection().start();
-        let text = doc.text();
+        let query = self.find_query.clone();
         let options = nr_search::SearchOptions {
             case_sensitive: self.find_case_sensitive,
             forward: false,
             ..Default::default()
         };
-        // SearchEngine::find_next wraps around internally (wrap defaults to true).
-        let result = nr_search::SearchEngine::find_next(&text, &self.find_query, from, options)
-            .ok()
-            .flatten();
+        let result = {
+            let Some(text) = self.search_text(id) else { return };
+            // SearchEngine::find_next wraps around internally (wrap defaults to true).
+            nr_search::SearchEngine::find_next(text, &query, from, options)
+                .ok()
+                .flatten()
+        };
         if let Some(r) = result {
-            doc.set_selections(vec![nr_core::Selection::new(r.end, r.start)]);
+            if let Some(doc) = self.documents.get_mut(&id) {
+                doc.set_selections(vec![nr_core::Selection::new(r.end, r.start)]);
+            }
             self.scroll_to_cursor = true;
         }
     }
@@ -1274,28 +1302,34 @@ impl NotepadRustApp {
             return;
         }
         let Some(id) = self.active_doc else { return };
-        let Some(doc) = self.documents.get_mut(&id) else {
+        if !self.documents.contains_key(&id) {
             return;
-        };
-        let text = doc.text();
+        }
+        let query = self.find_query.clone();
+        let replace = self.replace_query.clone();
         let options = nr_search::SearchOptions {
             case_sensitive: self.find_case_sensitive,
             ..Default::default()
         };
-        let results = match nr_search::SearchEngine::find_all(&text, &self.find_query, options) {
-            Ok(r) if !r.is_empty() => r,
-            _ => return,
+        let (new_text, count) = {
+            let Some(text) = self.search_text(id) else { return };
+            let results = match nr_search::SearchEngine::find_all(text, &query, options) {
+                Ok(r) if !r.is_empty() => r,
+                _ => return,
+            };
+            let mut new_text = String::with_capacity(text.len());
+            let mut last_end = 0;
+            for r in &results {
+                new_text.push_str(&text[last_end..r.start]);
+                new_text.push_str(&replace);
+                last_end = r.end;
+            }
+            new_text.push_str(&text[last_end..]);
+            (new_text, results.len())
         };
-        let mut new_text = String::with_capacity(text.len());
-        let mut last_end = 0;
-        for r in &results {
-            new_text.push_str(&text[last_end..r.start]);
-            new_text.push_str(&self.replace_query);
-            last_end = r.end;
+        if let Some(doc) = self.documents.get_mut(&id) {
+            doc.replace_whole_text(new_text);
         }
-        new_text.push_str(&text[last_end..]);
-        let count = results.len();
-        doc.replace_whole_text(new_text);
         self.set_status(&format!("Replaced {} occurrence{}", count, if count == 1 { "" } else { "s" }));
     }
 

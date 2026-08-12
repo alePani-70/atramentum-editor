@@ -520,15 +520,18 @@ the pattern is not re-flagged. No behavior change.
 
 ---
 
-### 43. Per-keystroke performance: whole-document clone for find (STILL PENDING)
+### 43. Per-keystroke performance: whole-document clone for find (FIXED)
 
 - **Files:** `crates/notepad-rust/src/app.rs` (~1153, ~1196, ~1242, ~1275)
 
-`doc.text()` clones the entire rope into a `String` on every find/replace/format
-call. Live find-as-you-type does this on every keystroke.
-
-**Suggested fix:** add a borrowed text API in `nr-core` (e.g.
-`Document::with_text(|&str| ...)`) or accept the cost and document a size cap.
+**Resolution:** added a `find_text_cache: Option<(DocumentId, usize, String)>`
+keyed by `(document, revision)` (same pattern as the existing
+`max_line_cache`). `find_next_from`, `find_previous`, and `replace_all` now
+use the new `search_text(id)` helper, so find-as-you-type only re-clones the
+rope when the document actually changed. (`History::clear` — the only way a
+revision could collide — is never called in app code, so `(id, revision)` is
+a safe key.) `format_document` still clones per call: it is a deliberate,
+user-triggered action, not a per-keystroke path.
 
 ---
 
