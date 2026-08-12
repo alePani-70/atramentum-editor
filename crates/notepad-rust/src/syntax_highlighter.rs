@@ -223,8 +223,25 @@ impl SyntaxHighlighter {
             }
         }
 
-        // Check for comments first (highest priority)
-        if text.starts_with("//")
+        // Check for comments first (highest priority).
+        // `//` is only a comment in languages that use it — in plain text it
+        // must not swallow the rest of the line (e.g. URLs like http://x).
+        let slash_slash_comment = matches!(
+            lang,
+            "rust"
+                | "java"
+                | "c_sharp"
+                | "csharp"
+                | "c#"
+                | "cpp"
+                | "c++"
+                | "c"
+                | "javascript"
+                | "typescript"
+                | "go"
+                | "php"
+        );
+        if (text.starts_with("//") && slash_slash_comment)
             || text.starts_with("#")
                 && (lang == "python" || lang == "yaml" || lang == "ruby" || lang == "markdown")
         {
@@ -1156,5 +1173,25 @@ mod tests {
         let d = h.tokens_for("plain", None);
         let e = h.tokens_for("plain", None);
         assert!(Rc::ptr_eq(&d, &e));
+    }
+
+    #[test]
+    fn slash_slash_comment_only_in_supported_languages() {
+        let h = highlighter();
+        // Plain text: URLs must not be swallowed as comments (review item #47).
+        let plain = h.tokens_for("visit http://example.com now", None);
+        assert!(
+            plain.iter().all(|t| t.token_type != "comment"),
+            "plain text must not treat // as a comment: {plain:?}"
+        );
+        // Rust: // is a line comment.
+        let rust = h.tokens_for("let x = 1; // note", Some("rust"));
+        assert!(
+            rust.iter().any(|t| t.token_type == "comment"),
+            "rust // should be a comment: {rust:?}"
+        );
+        // Python keeps its # comment.
+        let py = h.tokens_for("x = 1 # note", Some("python"));
+        assert!(py.iter().any(|t| t.token_type == "comment"));
     }
 }

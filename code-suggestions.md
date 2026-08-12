@@ -579,8 +579,10 @@ progress/cancel UI would be a much larger change.
 - **File:** `crates/notepad-rust/src/syntax_highlighter.rs`
 - **Lines:** ~221
 
-The comment check is not gated on language, so plain text such as `http://x`
-gets the tail coloured as a comment.
+**Resolution:** the `//` comment branch is now gated on languages that
+actually use `//` (rust, java, c-family, js/ts, go, php). Plain text such as
+`http://x` no longer gets the tail coloured as a comment. Covered by
+`slash_slash_comment_only_in_supported_languages`.
 
 ---
 
