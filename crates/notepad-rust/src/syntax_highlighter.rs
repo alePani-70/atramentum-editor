@@ -242,8 +242,7 @@ impl SyntaxHighlighter {
                 | "php"
         );
         if (text.starts_with("//") && slash_slash_comment)
-            || text.starts_with("#")
-                && (lang == "python" || lang == "yaml" || lang == "ruby" || lang == "markdown")
+            || text.starts_with("#") && (lang == "python" || lang == "yaml" || lang == "ruby")
         {
             return Some((
                 Token {
@@ -1240,5 +1239,20 @@ mod tests {
         assert_eq!(tokens[0].token_type, "number");
         assert_eq!(tokens[1].text, "abc");
         assert_eq!(tokens[1].token_type, "text");
+    }
+
+    #[test]
+    fn markdown_hash_mid_line_is_not_a_comment() {
+        let h = highlighter();
+        // Mid-line #: plain text, not a comment (review item #50).
+        let mid = h.tokens_for("see issue #42 please", Some("markdown"));
+        assert!(
+            mid.iter().all(|t| t.token_type != "comment"),
+            "mid-line # in markdown must not start a comment: {mid:?}"
+        );
+        // Line-start # is still an ATX header marker (keyword).
+        let header = h.tokens_for("# Title", Some("markdown"));
+        assert_eq!(header[0].text, "#");
+        assert_eq!(header[0].token_type, "keyword");
     }
 }

@@ -612,14 +612,15 @@ the number. Covered by `number_lexer_stops_at_non_numeric_letters`.
 
 ---
 
-### 50. Syntax highlighter: Markdown `#` mid-line becomes comment (STILL PENDING)
+### 50. Syntax highlighter: Markdown `#` mid-line becomes comment (FIXED)
 
 - **File:** `crates/notepad-rust/src/syntax_highlighter.rs`
 - **Lines:** ~150-167, ~222-223
 
-A line-start ATX header branch was added, but the generic comment check at
-`text.starts_with("#")` still fires for markdown regardless of position, so a
-mid-line `#` turns the rest of the line into a comment token.
+**Resolution:** removed `"markdown"` from the generic `#`-comment language
+list. The line-start ATX header branch (keyword colouring) still handles `#`
+at column 0; a mid-line `#` now renders as plain text. Covered by
+`markdown_hash_mid_line_is_not_a_comment`.
 
 ---
 
