@@ -256,7 +256,11 @@ or document the limitation.
 
 ---
 
-### 21. Regex cache only holds one entry (STILL PENDING)
+### 21. Regex cache only holds one entry (FIXED)
+
+> **Fixed:** the thread-local regex cache is now a small `HashMap` keyed by
+> `(pattern, case_sensitive, whole_word)` holding up to 8 entries (cleared
+> when full), so alternating patterns no longer recompile every call.
 
 - **File:** `crates/nr-search/src/lib.rs`
 - **Lines:** ~322-342 (`get_regex`)

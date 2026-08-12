@@ -348,30 +348,37 @@ impl SearchEngine {
     /// When `whole_word` is set the pattern is wrapped in `\b(?:...)\b` so
     /// regex mode honors the same whole-word semantics as literal search.
     fn get_regex(pattern: &str, case_sensitive: bool, whole_word: bool) -> Result<Regex, SearchError> {
+        /// Keeps a handful of recent regexes so alternating between two
+        /// patterns (e.g. find + find-in-files) does not recompile each time.
+        const REGEX_CACHE_MAX: usize = 8;
+        type Key = (String, bool, bool);
         thread_local! {
-            static REGEX_CACHE: RefCell<Option<(String, bool, bool, Regex)>> = const { RefCell::new(None) };
+            static REGEX_CACHE: RefCell<std::collections::HashMap<Key, Regex>> =
+                RefCell::new(std::collections::HashMap::new());
         }
+        let key: Key = (pattern.to_string(), case_sensitive, whole_word);
+        if let Some(re) = REGEX_CACHE.with(|cache| cache.borrow().get(&key).cloned()) {
+            return Ok(re);
+        }
+        let body = if whole_word {
+            format!(r"\b(?:{})\b", pattern)
+        } else {
+            pattern.to_string()
+        };
+        let re = if case_sensitive {
+            Regex::new(&body)
+        } else {
+            Regex::new(&format!("(?i){}", body))
+        }
+        .map_err(|e| SearchError::InvalidRegex(e.to_string()))?;
         REGEX_CACHE.with(|cache| {
             let mut cache = cache.borrow_mut();
-            if let Some((p, cs, ww, re)) = &*cache {
-                if p == pattern && *cs == case_sensitive && *ww == whole_word {
-                    return Ok(re.clone());
-                }
+            if cache.len() >= REGEX_CACHE_MAX {
+                cache.clear();
             }
-            let body = if whole_word {
-                format!(r"\b(?:{})\b", pattern)
-            } else {
-                pattern.to_string()
-            };
-            let re = if case_sensitive {
-                Regex::new(&body)
-            } else {
-                Regex::new(&format!("(?i){}", body))
-            }
-            .map_err(|e| SearchError::InvalidRegex(e.to_string()))?;
-            *cache = Some((pattern.to_string(), case_sensitive, whole_word, re.clone()));
-            Ok(re)
-        })
+            cache.insert(key, re.clone());
+        });
+        Ok(re)
     }
 
     fn find_all_regex(
