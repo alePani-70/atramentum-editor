@@ -705,70 +705,64 @@ impl NotepadRustApp {
         }
     }
 
+    /// Write a document to `path` and mark it saved: encode, atomic write,
+    /// `mark_saved()`, refresh `disk_modified`. When `update_identity` is
+    /// true (save-as), the document's path, title, and detected language are
+    /// updated from `path`. Returns the document title on success.
+    fn write_document(
+        &mut self,
+        id: DocumentId,
+        path: &std::path::Path,
+        update_identity: bool,
+    ) -> Result<String, String> {
+        let Some(doc) = self.documents.get_mut(&id) else {
+            return Err("document not found".to_string());
+        };
+        let bytes = doc.encoding.encode_from_utf8(&doc.text());
+        write_file_atomic(path, &bytes).map_err(|e| e.to_string())?;
+        if update_identity {
+            doc.path = Some(path.to_path_buf());
+            doc.title = path
+                .file_name()
+                .and_then(|n| n.to_str())
+                .unwrap_or("Untitled")
+                .to_string();
+            // Re-detect the language from the new extension.
+            doc.language_id = nr_core::detect_language_id(path);
+        }
+        doc.mark_saved();
+        doc.disk_modified = std::fs::metadata(path).and_then(|m| m.modified()).ok();
+        Ok(doc.title.clone())
+    }
+
     /// Save the active document
     pub fn save_file(&mut self) {
-        if let Some(id) = self.active_doc {
-            let result = {
-                let Some(doc) = self.documents.get_mut(&id) else {
-                    return;
-                };
-                if let Some(ref path) = doc.path.clone() {
-                    let bytes = doc.encoding.encode_from_utf8(&doc.text());
-                    match write_file_atomic(path, &bytes) {
-                        Ok(_) => {
-                            doc.mark_saved();
-                            doc.disk_modified =
-                                std::fs::metadata(path).and_then(|m| m.modified()).ok();
-                            Ok(doc.title.clone())
-                        }
-                        Err(e) => Err(e.to_string()),
-                    }
-                } else {
-                    Ok(String::new()) // sentinel for save_as
-                }
-            };
-            match result {
-                Ok(title) if !title.is_empty() => self.set_status(&format!("Saved: {}", title)),
-                Ok(_) => self.save_as_file(),
-                Err(e) => self.set_status(&format!("Error saving: {}", e)),
-            }
+        let Some(id) = self.active_doc else { return };
+        let Some(doc) = self.documents.get(&id) else { return };
+        let Some(path) = doc.path.clone() else {
+            // No path yet — fall through to Save As.
+            self.save_as_file();
+            return;
+        };
+        match self.write_document(id, &path, false) {
+            Ok(title) => self.set_status(&format!("Saved: {}", title)),
+            Err(e) => self.set_status(&format!("Error saving: {}", e)),
         }
     }
 
     /// Save with a new filename
     pub fn save_as_file(&mut self) {
-        if let Some(id) = self.active_doc {
-            if let Some(path) = rfd::FileDialog::new().save_file() {
-                let result = {
-                    let Some(doc) = self.documents.get_mut(&id) else {
-                        return;
-                    };
-                    let bytes = doc.encoding.encode_from_utf8(&doc.text());
-                    match write_file_atomic(&path, &bytes) {
-                        Ok(_) => {
-                            doc.path = Some(path.clone());
-                            doc.title = path
-                                .file_name()
-                                .and_then(|n| n.to_str())
-                                .unwrap_or("Untitled")
-                                .to_string();
-                            // Re-detect the language from the new extension.
-                            doc.language_id = nr_core::detect_language_id(&path);
-                            doc.mark_saved();
-                            doc.disk_modified =
-                                std::fs::metadata(&path).and_then(|m| m.modified()).ok();
-                            Ok(doc.title.clone())
-                        }
-                        Err(e) => Err(e.to_string()),
-                    }
-                };
-                match result {
-                    Ok(title) => {
-                        self.add_to_recent_files(&path);
-                        self.set_status(&format!("Saved as: {}", title));
-                    }
-                    Err(e) => self.set_status(&format!("Error saving: {}", e)),
+        let Some(id) = self.active_doc else { return };
+        if !self.documents.contains_key(&id) {
+            return;
+        }
+        if let Some(path) = rfd::FileDialog::new().save_file() {
+            match self.write_document(id, &path, true) {
+                Ok(title) => {
+                    self.add_to_recent_files(&path);
+                    self.set_status(&format!("Saved as: {}", title));
                 }
+                Err(e) => self.set_status(&format!("Error saving: {}", e)),
             }
         }
     }
@@ -792,25 +786,14 @@ impl NotepadRustApp {
 
     /// Save a specific document by ID. Returns true if saved successfully.
     pub fn save_document_by_id(&mut self, id: DocumentId) -> bool {
-        let Some(doc) = self.documents.get(&id) else {
+        if !self.documents.contains_key(&id) {
             return false;
-        };
-        let bytes = doc.encoding.encode_from_utf8(&doc.text());
-        let path_opt = doc.path.clone();
+        }
+        let path_opt = self.documents.get(&id).and_then(|d| d.path.clone());
 
         if let Some(path) = path_opt {
-            match write_file_atomic(&path, &bytes) {
-                Ok(_) => {
-                    if let Some(doc) = self.documents.get_mut(&id) {
-                        doc.mark_saved();
-                        doc.disk_modified =
-                            std::fs::metadata(&path).and_then(|m| m.modified()).ok();
-                    }
-                    let title = self
-                        .documents
-                        .get(&id)
-                        .map(|d| d.title.clone())
-                        .unwrap_or_default();
+            match self.write_document(id, &path, false) {
+                Ok(title) => {
                     self.set_status(&format!("Saved: {}", title));
                     true
                 }
@@ -819,35 +802,21 @@ impl NotepadRustApp {
                     false
                 }
             }
-        } else {
+        } else if let Some(path) = rfd::FileDialog::new().save_file() {
             // No path set — prompt for Save As
-            if let Some(path) = rfd::FileDialog::new().save_file() {
-                match write_file_atomic(&path, &bytes) {
-                    Ok(_) => {
-                        if let Some(doc) = self.documents.get_mut(&id) {
-                            doc.path = Some(path.clone());
-                            doc.title = path
-                                .file_name()
-                                .and_then(|n| n.to_str())
-                                .unwrap_or("Untitled")
-                                .to_string();
-                            doc.language_id = nr_core::detect_language_id(&path);
-                            doc.mark_saved();
-                            doc.disk_modified =
-                                std::fs::metadata(&path).and_then(|m| m.modified()).ok();
-                        }
-                        self.add_to_recent_files(&path);
-                        self.set_status(&format!("Saved: {}", path.display()));
-                        true
-                    }
-                    Err(e) => {
-                        self.set_status(&format!("Error saving: {}", e));
-                        false
-                    }
+            match self.write_document(id, &path, true) {
+                Ok(_) => {
+                    self.add_to_recent_files(&path);
+                    self.set_status(&format!("Saved: {}", path.display()));
+                    true
                 }
-            } else {
-                false
+                Err(e) => {
+                    self.set_status(&format!("Error saving: {}", e));
+                    false
+                }
             }
+        } else {
+            false
         }
     }
 

@@ -635,15 +635,16 @@ definitions. Full workspace test run is green.
 
 ---
 
-### 52. Duplicated save logic (STILL PENDING)
+### 52. Duplicated save logic (FIXED)
 
 - **File:** `crates/notepad-rust/src/app.rs`
 - **Lines:** ~656-788
 
-`write_file_atomic` was factored out, but the encode → atomic-write →
-`mark_saved()` → refresh `disk_modified` block is still duplicated across
-`save_file`, `save_as_file`, and twice inside `save_document_by_id`. No single
-`write_document(id, path)` helper exists.
+**Resolution:** added a single `write_document(id, path, update_identity)`
+helper doing encode → atomic-write → `mark_saved()` → refresh
+`disk_modified` (plus path/title/language updates for save-as). `save_file`,
+`save_as_file`, and both branches of `save_document_by_id` now call it; the
+status messages and recent-files behavior are unchanged.
 
 ---
 
