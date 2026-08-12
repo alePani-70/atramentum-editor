@@ -1773,6 +1773,13 @@ impl eframe::App for NotepadRustApp {
         self.config.session.sidebar_visible = self.sidebar_visible;
         self.config.session.sidebar_width = self.sidebar_width;
 
+        // Persist view toggles changed via the View menu or keyboard actions
+        // (word_wrap and the preferences dialog save immediately; these do not).
+        self.config.settings.ui.show_toolbar = self.toolbar_visible;
+        self.config.settings.ui.show_status_bar = self.show_status_bar;
+        self.config.settings.editor.line_numbers = self.show_line_numbers;
+        self.config.settings.editor.highlight_current_line = self.highlight_current_line;
+
         // Persist window state (tracked live in App::update)
         // already up-to-date in self.config.session.window
 

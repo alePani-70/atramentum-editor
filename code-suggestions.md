@@ -479,15 +479,16 @@ closure unchanged.
 
 ---
 
-### 40. View toggles are not persisted (PARTIALLY FIXED)
+### 40. View toggles are not persisted (FIXED)
 
 - **File:** `crates/notepad-rust/src/app.rs`
 
-`word_wrap` and `sidebar_visible` are now persisted. However
-`show_toolbar`, `show_status_bar`, `show_line_numbers`, and
-`highlight_current_line` are only mutated in memory by the View-menu toggles
-and actions; they are never written back into `config.settings` before
-`config.save()`, so they reset to config-file values on restart.
+**Resolution:** `on_exit` now writes `toolbar_visible`, `show_status_bar`,
+`show_line_numbers`, and `highlight_current_line` back into
+`config.settings` before `config.save()`, covering both the View-menu toggles
+and the keyboard actions in one place. (`highlight_current_line` is only
+editable via Preferences, which already saved; the write-back keeps it
+consistent regardless.)
 
 ---
 
