@@ -821,8 +821,15 @@ impl NotepadRustApp {
                 match event {
                     // Character input
                     egui::Event::Text(text) => {
-                        // Only insert if not a shortcut
-                        if !i.modifiers.ctrl && !i.modifiers.command && !i.modifiers.alt {
+                        // egui-winit only emits Text events for printable
+                        // characters; plain Ctrl/Cmd combos never produce
+                        // them, but AltGr (Ctrl+Alt on Windows) DOES produce
+                        // the composed character. Guard only against
+                        // Ctrl/Cmd-without-Alt so AltGr input (@, €, [] {} on
+                        // many layouts) is not dropped (review item #55).
+                        let ctrl_or_cmd_without_alt =
+                            (i.modifiers.ctrl || i.modifiers.command) && !i.modifiers.alt;
+                        if !ctrl_or_cmd_without_alt {
                             if let Some(doc) = self.documents.get_mut(&doc_id) {
                                 doc.insert(text);
                             }

@@ -674,22 +674,18 @@ dependency. Covered by `cli_plain_paths_are_opened`,
 
 ---
 
-### 55. AltGr text input may be lost on Windows (STILL PENDING)
+### 55. AltGr text input may be lost on Windows (FIXED — verified against egui-winit)
 
 - **File:** `crates/notepad-rust/src/editor_view.rs`
 - **Lines:** ~819-825
 
-```rust
-egui::Event::Text(text) => {
-    if !i.modifiers.ctrl && !i.modifiers.command && !i.modifiers.alt {
-        ...
-    }
-}
-```
-
-On Windows AltGr is reported as Ctrl+Alt; characters typed with AltGr could be
-swallowed by this guard. egui's winit integration may compensate, but this
-should be tested on an AltGr keyboard layout.
+**Resolution:** verified in the egui-winit 0.24.1 sources: `Event::Text` is
+only emitted for printable characters (`is_printable_char`), and only macOS
+Cmd combos are suppressed — so on Windows an AltGr (Ctrl+Alt) keystroke DOES
+produce a Text event and the old `!ctrl && !alt` guard dropped it. The guard
+now only blocks Ctrl/Cmd *without* Alt, so AltGr characters insert normally.
+Recommend a quick manual sanity check on an AltGr layout (e.g. German
+AltGr+Q → @).
 
 ---
 
