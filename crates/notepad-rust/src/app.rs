@@ -571,7 +571,10 @@ impl NotepadRustApp {
             .filter(|s| !s.is_empty())
             .collect();
 
-        let options = nr_search::SearchOptions::default();
+        let options = nr_search::SearchOptions {
+            case_sensitive: self.find_case_sensitive,
+            ..Default::default()
+        };
         let mut results = Vec::new();
         // "*" matches all files regardless of extension.
         let match_any = extensions.iter().any(|e| e == "*");

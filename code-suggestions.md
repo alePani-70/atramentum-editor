@@ -415,21 +415,14 @@ tracking, so a maximized window restarts maximized.
 
 ---
 
-### 34. Find-in-files ignores case-sensitivity toggle (STILL PENDING)
+### 34. Find-in-files ignores case-sensitivity toggle (FIXED)
 
 - **File:** `crates/notepad-rust/src/app.rs`
 - **Line:** ~538
 
-```rust
-let options = nr_search::SearchOptions::default();
-```
-
-The app's `self.find_case_sensitive` flag is not propagated, so Ctrl+Shift+F
-searches are always case-insensitive. (In-document find/replace does pass the
-flag.)
-
-**Suggested fix:** pass
-`nr_search::SearchOptions { case_sensitive: self.find_case_sensitive, ..Default::default() }`.
+**Resolution:** applied the suggested fix — `search_in_folder` now builds
+`SearchOptions { case_sensitive: self.find_case_sensitive, ..Default::default() }`,
+so Ctrl+Shift+F honors the find bar's case-sensitivity toggle.
 
 ---
 
