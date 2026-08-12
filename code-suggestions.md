@@ -426,20 +426,15 @@ so Ctrl+Shift+F honors the find bar's case-sensitivity toggle.
 
 ---
 
-### 35. Jump-to-search-result path compare is case-sensitive (PARTIALLY FIXED)
+### 35. Jump-to-search-result path compare is case-sensitive (FIXED)
 
 - **File:** `crates/notepad-rust/src/app.rs`
 - **Lines:** ~624-632
 
-`jump_to_search_result` now canonicalizes the result path first, but the
-comparison is still case-sensitive:
-`.find(|d| d.path.as_ref() == Some(&path))`. There is no shared
-`find_open_document(&path)` helper. `open_file_path` deduplicates
-case-insensitively, so a case mismatch can still open the same file in a second
-tab from the search-result path.
-
-**Suggested fix:** factor out a `find_open_document(&path)` helper that uses the
-same lowercase comparison everywhere.
+**Resolution:** applied the suggested fix — added a shared
+`find_open_document(&path)` helper using the lowercase comparison, now used by
+both `open_file_path` and `jump_to_search_result`, so a case mismatch can no
+longer open the same file in a second tab.
 
 ---
 

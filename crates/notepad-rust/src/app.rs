@@ -413,16 +413,11 @@ impl NotepadRustApp {
         }
     }
 
-    /// Open a specific file path, returning the document ID
-    pub fn open_file_path(&mut self, path: PathBuf) -> Option<DocumentId> {
-        // Canonicalize so that paths from different sources (session vs. CLI) compare equal.
-        let path = std::fs::canonicalize(&path).unwrap_or(path);
-
-        // If the file is already open, just switch to its tab.
-        // Compare case-insensitively because Windows paths are case-insensitive.
+    /// Find an already-open document for `path`, comparing case-insensitively
+    /// because Windows paths are case-insensitive.
+    fn find_open_document(&self, path: &std::path::Path) -> Option<DocumentId> {
         let path_lower = path.to_string_lossy().to_lowercase();
-        if let Some(existing_id) = self
-            .documents
+        self.documents
             .values()
             .find(|d| {
                 d.path
@@ -431,7 +426,15 @@ impl NotepadRustApp {
                     .unwrap_or(false)
             })
             .map(|d| d.id)
-        {
+    }
+
+    /// Open a specific file path, returning the document ID
+    pub fn open_file_path(&mut self, path: PathBuf) -> Option<DocumentId> {
+        // Canonicalize so that paths from different sources (session vs. CLI) compare equal.
+        let path = std::fs::canonicalize(&path).unwrap_or(path);
+
+        // If the file is already open, just switch to its tab.
+        if let Some(existing_id) = self.find_open_document(&path) {
             self.set_active_document(existing_id);
             return Some(existing_id);
         }
@@ -665,11 +668,7 @@ impl NotepadRustApp {
         let line = result.line;
         let column = result.column;
 
-        let existing_id = self
-            .documents
-            .values()
-            .find(|d| d.path.as_ref() == Some(&path))
-            .map(|d| d.id);
+        let existing_id = self.find_open_document(&path);
 
         let doc_id = if let Some(id) = existing_id {
             self.set_active_document(id);
