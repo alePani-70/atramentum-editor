@@ -586,14 +586,16 @@ actually use `//` (rust, java, c-family, js/ts, go, php). Plain text such as
 
 ---
 
-### 48. Syntax highlighter: no cross-line state (STILL PENDING)
+### 48. Syntax highlighter: no cross-line state (KNOWN LIMITATION — documented, no fix)
 
 - **File:** `crates/notepad-rust/src/syntax_highlighter.rs`
 - **Lines:** ~246-254
 
-Block comments and unterminated strings only colour the line where they start.
-This is a known limitation of the per-line tokenizer, but the `(language,
-line_text)` cache design makes adding multi-line state later harder.
+**Resolution:** confirmed as a design limitation of the per-line tokenizer
+rather than a bug. A proper fix needs revision-keyed per-line end-state
+tracking and line-0-to-viewport rescans — a new architecture, not a patch.
+Documented at the block-comment branch in code and left as-is per the
+minimal-change rule.
 
 ---
 

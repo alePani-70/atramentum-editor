@@ -265,7 +265,12 @@ impl SyntaxHighlighter {
             ));
         }
 
-        // Multi-line comment start
+        // Multi-line comment start. Note: this tokenizer is per-line with no
+        // cross-line state, so a block comment only colours the line where it
+        // starts; continuation lines render as normal text. This is a known,
+        // documented limitation (review item #48) — adding multi-line state
+        // would require revision-keyed per-line end states and is out of
+        // scope for this simple highlighter.
         if text.starts_with("/*") || text.starts_with("<!--") {
             return Some((
                 Token {
