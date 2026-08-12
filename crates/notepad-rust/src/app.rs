@@ -1626,6 +1626,9 @@ impl eframe::App for NotepadRustApp {
             self.config.session.window.pos_x = rect.min.x;
             self.config.session.window.pos_y = rect.min.y;
         }
+        if let Some(maximized) = ctx.input(|i| i.viewport().maximized) {
+            self.config.session.window.maximized = maximized;
+        }
 
         // Apply theme colors to egui style
         self.apply_theme_style(ctx);

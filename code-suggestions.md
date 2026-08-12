@@ -404,16 +404,14 @@ missing active tabs fall back to 0. Covered by
 
 ---
 
-### 31. Window maximized state is never saved (STILL PENDING)
+### 31. Window maximized state is never saved (FIXED)
 
 - **Files:** `crates/notepad-rust/src/main.rs` (~65-67), `crates/notepad-rust/src/app.rs`
 
-`session.window.maximized` is read at startup but never written. The window
-always restarts unmaximized. (`App::update` tracks width/height/pos, but not
-maximized.)
-
-**Suggested fix:** in `update`, read `ctx.input(|i| i.viewport().maximized)`
-and store it into `config.session.window.maximized`.
+**Resolution:** applied the suggested fix — `App::update` now reads
+`ctx.input(|i| i.viewport().maximized)` and stores it into
+`config.session.window.maximized` alongside the existing width/height/pos
+tracking, so a maximized window restarts maximized.
 
 ---
 
