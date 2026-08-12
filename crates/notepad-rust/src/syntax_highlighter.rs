@@ -23,7 +23,8 @@ const TOKEN_TYPES: [&str; 9] = [
     "punctuation",
 ];
 
-/// Maximum number of cached tokenized lines before the cache is cleared.
+/// Maximum number of cached tokenized lines per language before that
+/// language's cache is cleared.
 const TOKEN_CACHE_LIMIT: usize = 20_000;
 
 /// A syntax highlighter that colors text tokens based on language.
@@ -34,8 +35,9 @@ const TOKEN_CACHE_LIMIT: usize = 20_000;
 pub struct SyntaxHighlighter {
     colors: HashMap<&'static str, egui::Color32>,
     default_color: egui::Color32,
-    /// (language, line text) -> tokens
-    cache: RefCell<HashMap<(String, String), Rc<Vec<Token>>>>,
+    /// language -> (line text -> tokens). Nested so lookups borrow `&str`
+    /// keys without allocating.
+    cache: RefCell<HashMap<String, HashMap<String, Rc<Vec<Token>>>>>,
 }
 
 /// A colored token segment
@@ -68,16 +70,18 @@ impl SyntaxHighlighter {
 
     /// Tokenize (with caching) a line for the given language.
     fn tokens_for(&self, line: &str, language: Option<&str>) -> Rc<Vec<Token>> {
-        let key = (language.unwrap_or("").to_string(), line.to_string());
-        if let Some(tokens) = self.cache.borrow().get(&key) {
+        let lang = language.unwrap_or("");
+        // Allocation-free lookup: String keys are borrowed as &str.
+        if let Some(tokens) = self.cache.borrow().get(lang).and_then(|m| m.get(line)) {
             return Rc::clone(tokens);
         }
         let tokens = Rc::new(self.tokenize_line(line, language));
         let mut cache = self.cache.borrow_mut();
-        if cache.len() >= TOKEN_CACHE_LIMIT {
-            cache.clear();
+        let entry = cache.entry(lang.to_string()).or_default();
+        if entry.len() >= TOKEN_CACHE_LIMIT {
+            entry.clear();
         }
-        cache.insert(key, Rc::clone(&tokens));
+        entry.insert(line.to_string(), Rc::clone(&tokens));
         tokens
     }
 
@@ -1134,5 +1138,21 @@ mod tests {
         }
         // C# continues to work via its own id.
         assert!(h.try_match_keyword("namespace", "c#").is_some());
+    }
+
+    #[test]
+    fn tokens_for_returns_cached_rc_per_language() {
+        let h = highlighter();
+        let a = h.tokens_for("let x = 1;", Some("rust"));
+        let b = h.tokens_for("let x = 1;", Some("rust"));
+        // Second lookup hits the cache: same allocation, no re-tokenize.
+        assert!(Rc::ptr_eq(&a, &b));
+        // A different language is a separate cache entry.
+        let c = h.tokens_for("let x = 1;", Some("python"));
+        assert!(!Rc::ptr_eq(&a, &c));
+        // No language (plain text) is cached under the empty key.
+        let d = h.tokens_for("plain", None);
+        let e = h.tokens_for("plain", None);
+        assert!(Rc::ptr_eq(&d, &e));
     }
 }

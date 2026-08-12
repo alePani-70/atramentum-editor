@@ -13,17 +13,15 @@
 
 | Status | Count |
 |--------|-------|
-| FIXED | 17 |
-| PARTIALLY FIXED | 6 |
-| STILL PENDING | 32 |
+| FIXED | 39 |
+| PARTIALLY FIXED | 1 |
+| STILL PENDING | 15 |
 
 ## Highest-priority items still pending
 
-1. **`notepad-rust` GUI: Tab "Close All" discards unsaved changes (HIGH)** — still bypasses save prompts.
-2. **`nr-format` JSON formatter re-orders object keys (HIGH)** — `preserve_order` still not enabled; formatting sorts keys alphabetically.
-3. **`notepad-rust` GUI: Session-restore cursor can land on a non-char boundary (HIGH)** — `.min(doc.len())` only, no char-boundary snap.
-4. **`nr-core` / `nr-search`: Backward literal search and line-column conversion are O(n) per call (MEDIUM)** — only `find_all` was fixed; `find_next` backward still rescans from start.
-5. **`nr-core`: PageUp/PageDown still use a fixed line count (LOW/MEDIUM)** — now 25 lines, still not viewport-based.
+All HIGH-severity items have been fixed. Remaining work is the per-frame and
+per-keystroke performance group (#41–#46), syntax-highlighter correctness
+(#47–#50), and GUI cleanup (#51–#55).
 
 ---
 
@@ -492,18 +490,15 @@ consistent regardless.)
 
 ---
 
-### 41. Per-frame performance: highlighter cache allocates per line (STILL PENDING)
+### 41. Per-frame performance: highlighter cache allocates per line (FIXED)
 
 - **File:** `crates/notepad-rust/src/syntax_highlighter.rs`
 - **Lines:** ~71-79
 
-```rust
-let key = (language.unwrap_or("").to_string(), line.to_string());
-```
-
-The cache key allocates two `String`s **before** the lookup, so every visible
-line allocates even on a cache hit. The 20,000-line cap also flushes the entire
-cache when exceeded, discarding hot entries.
+**Resolution:** the cache is now nested (`language -> line -> tokens`) with
+`String` keys borrowed as `&str`, so cache hits allocate nothing. The cap is
+applied per language, so one language overflowing no longer discards other
+languages' hot entries. Covered by `tokens_for_returns_cached_rc_per_language`.
 
 **Suggested fix:** key by a cheap hash (e.g. `u64` from `DefaultHasher`) or by
 `language` + borrowed `&str`; use an LRU eviction policy.
