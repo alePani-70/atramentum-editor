@@ -303,7 +303,13 @@ pretty-print from the raw input using a streaming parser.
 
 ---
 
-### 24. XML formatter does not validate tag matching (STILL PENDING)
+### 24. XML formatter does not validate tag matching (FIXED)
+
+> **Fixed:** `render` keeps a stack of open tag names; a `Close` token whose
+> name doesn't match the innermost open element (or that has no open element)
+> now returns `FormatError::ParseError`. Unclosed trailing elements are still
+> tolerated intentionally (unclosed `<script>` treats the rest as raw text —
+> existing behavior). Test `mismatched_closing_tag_errors` added.
 
 - **File:** `crates/nr-format/src/xml.rs`
 - **Lines:** renderer `Token::Close` branch (~344-350)

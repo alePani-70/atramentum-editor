@@ -320,6 +320,9 @@ fn render(tokens: &[Token<'_>], settings: &FormatSettings) -> Result<String, For
     let mut out = String::new();
     let mut depth: usize = 0;
     let mut idx = 0;
+    // Tracks open tag names so mismatched/unclosed elements are rejected
+    // instead of being silently reindented.
+    let mut open_stack: Vec<&str> = Vec::new();
 
     macro_rules! push_indent {
         ($d:expr) => {
@@ -342,6 +345,21 @@ fn render(tokens: &[Token<'_>], settings: &FormatSettings) -> Result<String, For
                 out.push('\n');
             }
             Token::Close(name) => {
+                match open_stack.pop() {
+                    Some(open) if open.eq_ignore_ascii_case(name) => {}
+                    Some(open) => {
+                        return Err(FormatError::ParseError(format!(
+                            "mismatched closing tag: expected </{}>, found </{}>",
+                            open, name
+                        )));
+                    }
+                    None => {
+                        return Err(FormatError::ParseError(format!(
+                            "unexpected closing tag </{}> with no open element",
+                            name
+                        )));
+                    }
+                }
                 depth = depth.saturating_sub(1);
                 push_indent!(depth);
                 out.push_str("</");
@@ -427,6 +445,7 @@ fn render(tokens: &[Token<'_>], settings: &FormatSettings) -> Result<String, For
                 out.push('\n');
                 if !void {
                     depth += 1;
+                    open_stack.push(name);
                 }
             }
             Token::Text(t) => {
@@ -550,6 +569,16 @@ mod tests {
         let out = XmlFormatter.format(src, &s4()).unwrap();
         assert!(out.contains("<br/>"));
         assert!(out.contains("<hr/>"));
+    }
+
+    #[test]
+    fn mismatched_closing_tag_errors() {
+        assert!(XmlFormatter.format("<a></b>", &s4()).is_err());
+        assert!(XmlFormatter.format("<a><b></a></b>", &s4()).is_err());
+        assert!(XmlFormatter.format("</a>", &s4()).is_err());
+        // Balanced input still formats.
+        assert!(XmlFormatter.format("<a><b></b></a>", &s4()).is_ok());
+        assert!(XmlFormatter.format("<a><b>text</b></a>", &s4()).is_ok());
     }
 
     #[test]
