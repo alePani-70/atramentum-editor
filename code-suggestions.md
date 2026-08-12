@@ -332,7 +332,13 @@ collapsed. This can produce unexpected single-space output for content such as
 
 ## `notepad-rust` GUI
 
-### 28. "Close All" tab context menu discards unsaved changes (HIGH — STILL PENDING)
+### 28. "Close All" tab context menu discards unsaved changes (HIGH — FIXED)
+
+> **Fixed:** the tab-strip "Close All" context menu now calls
+> `close_all_tabs()`, which routes each tab through `close_tab` and its
+> save-confirmation flow (same as the File menu). (Not unit-tested: the change
+> is egui menu wiring; `close_all_tabs` itself is exercised by the app.)
+> All 112 workspace tests pass.
 
 - **File:** `crates/notepad-rust/src/editor_view.rs`
 - **Lines:** ~186-190

@@ -184,9 +184,7 @@ impl NotepadRustApp {
                             ui.close_menu();
                         }
                         if ui.button("Close All").clicked() {
-                            self.documents.clear();
-                            self.tab_order.clear();
-                            self.new_document();
+                            self.close_all_tabs();
                             ui.close_menu();
                         }
                         ui.separator();
