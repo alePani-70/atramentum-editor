@@ -438,28 +438,6 @@ fn byte_offset_to_line_col(text: &str, offset: usize) -> (usize, usize) {
     (line, col)
 }
 
-/// Result from a project-wide search
-#[derive(Debug, Clone, PartialEq)]
-pub struct FindInFilesResult {
-    /// File path
-    pub file_path: String,
-    /// Matches in this file
-    pub matches: Vec<FileMatch>,
-}
-
-/// A match within a file
-#[derive(Debug, Clone, PartialEq)]
-pub struct FileMatch {
-    /// Line number (1-based)
-    pub line: usize,
-    /// Column number (1-based)
-    pub column: usize,
-    /// Line content with match
-    pub line_content: String,
-    /// Matched text
-    pub matched_text: String,
-}
-
 /// Search-related errors
 #[derive(Debug, thiserror::Error)]
 pub enum SearchError {

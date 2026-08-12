@@ -270,7 +270,9 @@ Alternating between two patterns recompiles each time.
 
 ---
 
-### 22. `FindInFilesResult` / `FileMatch` are dead types (STILL PENDING)
+### 22. `FindInFilesResult` / `FileMatch` are dead types (FIXED)
+
+> **Fixed:** both structs removed; nothing constructed or returned them.
 
 - **File:** `crates/nr-search/src/lib.rs`
 - **Lines:** ~402-421
