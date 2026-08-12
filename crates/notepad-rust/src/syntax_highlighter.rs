@@ -343,25 +343,9 @@ impl SyntaxHighlighter {
 
         // Numbers
         if text.starts_with(|c: char| c.is_ascii_digit()) {
-            let num_len = text
-                .chars()
-                .take_while(|c| {
-                    c.is_ascii_digit()
-                        || *c == '.'
-                        || *c == '_'
-                        || *c == 'x'
-                        || *c == 'X'
-                        || *c == 'b'
-                        || *c == 'o'
-                        || c.is_ascii_hexdigit()
-                })
-                .count();
-            let num_str = &text[..text
-                .char_indices()
-                .nth(num_len)
-                .map(|(i, _)| i)
-                .unwrap_or(text.len())];
-            let rest = &text[num_str.len()..];
+            let num_len = match_number_len(text);
+            let num_str = &text[..num_len];
+            let rest = &text[num_len..];
             return Some((
                 Token {
                     text: num_str.to_string(),
@@ -1136,6 +1120,44 @@ impl SyntaxHighlighter {
     }
 }
 
+/// Byte length of the numeric literal at the start of `text` (which begins
+/// with an ASCII digit). Handles 0x/0b/0o radices, `_` separators, and one
+/// fractional part; letters that are not part of the literal end the token
+/// (so `123abc` tokenizes as `123` + `abc`).
+fn match_number_len(text: &str) -> usize {
+    let bytes = text.as_bytes();
+    let mut i = 0;
+    if bytes.starts_with(b"0x") || bytes.starts_with(b"0X") {
+        i = 2;
+        while i < bytes.len() && (bytes[i].is_ascii_hexdigit() || bytes[i] == b'_') {
+            i += 1;
+        }
+    } else if bytes.starts_with(b"0b") || bytes.starts_with(b"0B") {
+        i = 2;
+        while i < bytes.len() && matches!(bytes[i], b'0' | b'1' | b'_') {
+            i += 1;
+        }
+    } else if bytes.starts_with(b"0o") || bytes.starts_with(b"0O") {
+        i = 2;
+        while i < bytes.len() && matches!(bytes[i], b'0'..=b'7' | b'_') {
+            i += 1;
+        }
+    } else {
+        while i < bytes.len() && (bytes[i].is_ascii_digit() || bytes[i] == b'_') {
+            i += 1;
+        }
+        // Fractional part: '.' only when followed by a digit, so the dot in
+        // `1.foo` is not consumed into the number.
+        if i + 1 < bytes.len() && bytes[i] == b'.' && bytes[i + 1].is_ascii_digit() {
+            i += 1;
+            while i < bytes.len() && (bytes[i].is_ascii_digit() || bytes[i] == b'_') {
+                i += 1;
+            }
+        }
+    }
+    i
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1198,5 +1220,25 @@ mod tests {
         // Python keeps its # comment.
         let py = h.tokens_for("x = 1 # note", Some("python"));
         assert!(py.iter().any(|t| t.token_type == "comment"));
+    }
+
+    #[test]
+    fn number_lexer_stops_at_non_numeric_letters() {
+        assert_eq!(match_number_len("123abc"), 3);
+        assert_eq!(match_number_len("0xFF"), 4);
+        assert_eq!(match_number_len("0xFFz"), 4);
+        assert_eq!(match_number_len("0b101"), 5);
+        assert_eq!(match_number_len("0o777"), 5);
+        assert_eq!(match_number_len("3.14"), 4);
+        assert_eq!(match_number_len("1_000"), 5);
+        // Dot not followed by a digit stays outside the number.
+        assert_eq!(match_number_len("1.foo"), 1);
+
+        let h = highlighter();
+        let tokens = h.tokens_for("123abc", None);
+        assert_eq!(tokens[0].text, "123");
+        assert_eq!(tokens[0].token_type, "number");
+        assert_eq!(tokens[1].text, "abc");
+        assert_eq!(tokens[1].token_type, "text");
     }
 }

@@ -599,13 +599,16 @@ minimal-change rule.
 
 ---
 
-### 49. Syntax highlighter: number lexer over-consumes (STILL PENDING)
+### 49. Syntax highlighter: number lexer over-consumes (FIXED)
 
 - **File:** `crates/notepad-rust/src/syntax_highlighter.rs`
 - **Lines:** ~317-329
 
-The number char class includes `is_ascii_hexdigit()` plus `x X b o . _`, so
-`123abc` is coloured as a single number token.
+**Resolution:** the flat char class was replaced by a `match_number_len`
+scanner that understands 0x/0b/0o radices, `_` separators, and one fractional
+part (dot consumed only when followed by a digit). `123abc` now tokenizes as
+`123` + `abc`, `0xFFz` as `0xFF` + `z`, and `1.foo` keeps its dot outside
+the number. Covered by `number_lexer_stops_at_non_numeric_letters`.
 
 ---
 
