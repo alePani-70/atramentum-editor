@@ -357,7 +357,11 @@ Use `self.close_all_tabs()` instead (the File-menu "Close All" already does this
 
 ---
 
-### 29. Session-restore cursor can land on a non-char boundary (HIGH — STILL PENDING)
+### 29. Session-restore cursor can land on a non-char boundary (HIGH — FIXED)
+
+> **Fixed:** the restore path now floors the clamped cursor offset with
+> `Document::floor_char_boundary` (now public). Test
+> `test_floor_char_boundary` added in nr-core.
 
 - **File:** `crates/notepad-rust/src/app.rs`
 - **Lines:** ~282-283

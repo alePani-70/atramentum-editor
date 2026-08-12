@@ -1001,7 +1001,11 @@ impl Document {
 
     /// Floor `pos` to the nearest char boundary at or before it.
     /// If `pos` is already a boundary (or at the doc end) it is returned unchanged.
-    fn floor_char_boundary(&self, pos: usize) -> usize {
+    /// Floor a byte offset to the previous UTF-8 char boundary.
+    ///
+    /// Public so session restore and other offset-clamping callers cannot
+    /// place a cursor inside a multibyte character.
+    pub fn floor_char_boundary(&self, pos: usize) -> usize {
         if pos == 0 || pos >= self.len() {
             return pos;
         }
@@ -1640,6 +1644,15 @@ mod tests {
         assert_eq!(doc.slice(1, 3), "é");
         // End before start is clamped to an empty range.
         assert_eq!(doc.slice(2, 1), "");
+    }
+
+    #[test]
+    fn test_floor_char_boundary() {
+        let doc = Document::from_text("héllo", None); // é occupies bytes 1-2
+        assert_eq!(doc.floor_char_boundary(0), 0);
+        assert_eq!(doc.floor_char_boundary(2), 1); // inside é floors to its start
+        assert_eq!(doc.floor_char_boundary(3), 3); // after é is a boundary
+        assert_eq!(doc.floor_char_boundary(doc.len()), doc.len()); // end of document
     }
 
     #[test]

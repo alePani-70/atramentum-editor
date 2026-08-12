@@ -297,7 +297,8 @@ impl NotepadRustApp {
                         if !doc_state.language_id.is_empty() {
                             doc.language_id = Some(doc_state.language_id.clone());
                         }
-                        let cursor_pos = doc_state.cursor_position.min(doc.len());
+                        let cursor_pos = doc
+                            .floor_char_boundary(doc_state.cursor_position.min(doc.len()));
                         doc.set_selections(vec![nr_core::Selection::at(cursor_pos)]);
                     }
                     restored_ids.push(id);
