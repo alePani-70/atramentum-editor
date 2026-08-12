@@ -547,18 +547,16 @@ by `slice_char_count_matches_slice_chars_count`.
 
 ---
 
-### 45. Folder filter walks the whole tree on every keystroke (STILL PENDING)
+### 45. Folder filter walks the whole tree on every keystroke (FIXED)
 
 - **File:** `crates/notepad-rust/src/app.rs`
 - **Lines:** ~487-502 (`rebuild_folder_filter_cache`)
 
-The workspace is re-walked synchronously for every character typed in the
-filter box. Large folders freeze the UI. (The result list is truncated to 500,
-but the walk itself is uncapped.)
-
-**Suggested fix:** debounce (e.g. 200 ms idle) and consider moving the walk to
-a worker thread. The `ignore` crate is already a dependency and would also
-honour `.gitignore`.
+**Resolution:** applied the debounce part of the suggested fix — query changes
+now only set a `folder_filter_dirty` timestamp, and the tree walk runs once
+the query has been idle for 200 ms (`request_repaint_after` guarantees a
+frame at the deadline). The walk itself remains on the UI thread; moving it
+to a worker would be a larger change and is not needed at current scale.
 
 ---
 

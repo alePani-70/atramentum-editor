@@ -111,7 +111,19 @@ impl NotepadRustApp {
             ui.add_space(4.0);
 
             if self.folder_filter_query != old_query {
-                self.rebuild_folder_filter_cache();
+                // Debounce the (synchronous) tree walk: mark dirty and rebuild
+                // only after the query has been idle for 200 ms.
+                self.folder_filter_dirty = Some(std::time::Instant::now());
+            }
+            if let Some(since) = self.folder_filter_dirty {
+                if since.elapsed() >= std::time::Duration::from_millis(200) {
+                    self.rebuild_folder_filter_cache();
+                    self.folder_filter_dirty = None;
+                } else {
+                    // Ensure a frame runs when the debounce window expires.
+                    ui.ctx()
+                        .request_repaint_after(std::time::Duration::from_millis(200));
+                }
             }
         }
 

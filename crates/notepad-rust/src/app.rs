@@ -143,6 +143,9 @@ pub struct NotepadRustApp {
     pub folder_filter_query: String,
     /// Cached paths matching the current folder filter query
     pub folder_filter_cache: Vec<PathBuf>,
+    /// When the filter query last changed; the tree re-walk is debounced so a
+    /// large folder is not re-scanned on every keystroke.
+    pub folder_filter_dirty: Option<std::time::Instant>,
     /// Signal the editor to scroll to the cursor on the next frame (set by find_next/find_previous)
     pub scroll_to_cursor: bool,
     /// Cached syntax highlighter (rebuilt when the theme changes)
@@ -282,6 +285,7 @@ impl NotepadRustApp {
             format_registry: nr_format::FormatRegistry::with_builtins(),
             folder_filter_query: String::new(),
             folder_filter_cache: Vec::new(),
+            folder_filter_dirty: None,
             scroll_to_cursor: false,
             highlighter: None,
             highlighter_theme: String::new(),
@@ -484,6 +488,7 @@ impl NotepadRustApp {
         self.search_results.clear();
         self.folder_filter_query.clear();
         self.folder_filter_cache.clear();
+        self.folder_filter_dirty = None;
         self.expanded_folders.insert(path.clone());
         self.load_folder_entries(&path);
         self.set_status(&format!("Opened folder: {}", path.display()));
