@@ -48,6 +48,38 @@ fn check_vc_runtime() {
     }
 }
 
+/// Parsed command-line arguments.
+enum CliArgs {
+    /// Run the app, opening these files.
+    Open(Vec<PathBuf>),
+    /// Print help text and exit.
+    Help,
+    /// Print the version and exit.
+    Version,
+}
+
+/// Parse command-line arguments. Everything after `--` is treated as a file
+/// path; unknown options are ignored rather than opened as documents.
+fn parse_cli_args(args: &[std::ffi::OsString]) -> CliArgs {
+    let mut files = Vec::new();
+    let mut only_files = false;
+    for arg in args {
+        if only_files {
+            files.push(PathBuf::from(arg));
+            continue;
+        }
+        match arg.to_str() {
+            Some("--") => only_files = true,
+            Some("-h") | Some("--help") => return CliArgs::Help,
+            Some("-V") | Some("--version") => return CliArgs::Version,
+            // Unknown option: skip it instead of opening it as a file.
+            Some(s) if s.starts_with('-') => {}
+            _ => files.push(PathBuf::from(arg)),
+        }
+    }
+    CliArgs::Open(files)
+}
+
 fn main() -> eframe::Result<()> {
     #[cfg(windows)]
     check_vc_runtime();
@@ -75,8 +107,31 @@ fn main() -> eframe::Result<()> {
     };
 
     // Collect any file paths passed on the command line (e.g. from Windows
-    // Explorer "Open With").
-    let initial_files: Vec<PathBuf> = std::env::args_os().skip(1).map(PathBuf::from).collect();
+    // Explorer "Open With"), handling --help/--version and ignoring unknown
+    // options instead of opening them as documents.
+    let argv: Vec<std::ffi::OsString> = std::env::args_os().skip(1).collect();
+    let initial_files = match parse_cli_args(&argv) {
+        CliArgs::Open(files) => files,
+        CliArgs::Help => {
+            println!(
+                "NotepadRust {}\n\
+                 A fast, native text editor with syntax highlighting.\n\
+                 \n\
+                 Usage: notepad-rust [OPTIONS] [FILE]...\n\
+                 \n\
+                 Options:\n\
+                 \x20 -h, --help       Print this help\n\
+                 \x20 -V, --version    Print the version\n\
+                 \x20     --           Treat remaining arguments as file paths",
+                env!("CARGO_PKG_VERSION")
+            );
+            return Ok(());
+        }
+        CliArgs::Version => {
+            println!("NotepadRust {}", env!("CARGO_PKG_VERSION"));
+            return Ok(());
+        }
+    };
 
     // Launch the application
     eframe::run_native(
@@ -84,4 +139,45 @@ fn main() -> eframe::Result<()> {
         options,
         Box::new(move |cc| Box::new(app::NotepadRustApp::new(cc, initial_files))),
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::ffi::OsString;
+
+    fn args(list: &[&str]) -> Vec<OsString> {
+        list.iter().map(OsString::from).collect()
+    }
+
+    #[test]
+    fn cli_plain_paths_are_opened() {
+        match parse_cli_args(&args(&["a.txt", "b.rs"])) {
+            CliArgs::Open(files) => {
+                assert_eq!(files, vec![PathBuf::from("a.txt"), PathBuf::from("b.rs")])
+            }
+            _ => panic!("expected Open"),
+        }
+    }
+
+    #[test]
+    fn cli_flags_are_not_opened_as_files() {
+        // Unknown options are ignored, not opened as documents (item #54).
+        match parse_cli_args(&args(&["--future-flag", "real.txt"])) {
+            CliArgs::Open(files) => assert_eq!(files, vec![PathBuf::from("real.txt")]),
+            _ => panic!("expected Open"),
+        }
+        assert!(matches!(parse_cli_args(&args(&["--help"])), CliArgs::Help));
+        assert!(matches!(parse_cli_args(&args(&["-h"])), CliArgs::Help));
+        assert!(matches!(parse_cli_args(&args(&["--version"])), CliArgs::Version));
+        assert!(matches!(parse_cli_args(&args(&["-V"])), CliArgs::Version));
+    }
+
+    #[test]
+    fn cli_double_dash_forces_file_paths() {
+        match parse_cli_args(&args(&["--", "--help"])) {
+            CliArgs::Open(files) => assert_eq!(files, vec![PathBuf::from("--help")]),
+            _ => panic!("expected Open"),
+        }
+    }
 }

@@ -661,13 +661,16 @@ required for same-volume atomic rename. Covered by
 
 ---
 
-### 54. CLI args assumed to be file paths (STILL PENDING)
+### 54. CLI args assumed to be file paths (FIXED)
 
 - **File:** `crates/notepad-rust/src/main.rs`
 - **Line:** ~78-79
 
-Every CLI argument is passed to `open_file_path`. A future `--flag` would be
-opened as a document.
+**Resolution:** added a small `parse_cli_args`: `-h`/`--help` and
+`-V`/`--version` print and exit, unknown `--flags` are ignored instead of
+opened as documents, and `--` forces the rest to be file paths. No new
+dependency. Covered by `cli_plain_paths_are_opened`,
+`cli_flags_are_not_opened_as_files`, and `cli_double_dash_forces_file_paths`.
 
 ---
 
