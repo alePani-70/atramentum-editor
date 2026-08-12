@@ -391,17 +391,16 @@ selection.
 
 ---
 
-### 30. Saved active-document index is wrong when untitled tabs exist (STILL PENDING)
+### 30. Saved active-document index is wrong when untitled tabs exist (FIXED)
 
 - **Files:** save at `crates/notepad-rust/src/app.rs` (~1701-1705), restore at
   ~295-300
 
-`active_document` is computed over the full `tab_order`, but the restored list
-only contains file-backed docs. If any untitled tabs preceded the active file,
-the restored index activates the wrong tab.
-
-**Suggested fix:** persist the index within the filtered file-backed list, or
-persist the active document's path.
+**Resolution:** `on_exit` now computes the active index via the new
+`session_active_index` helper, which counts only path-backed tabs — matching
+the filtered `open_documents` list the restore side indexes into. Untitled or
+missing active tabs fall back to 0. Covered by
+`session_active_index_skips_untitled_tabs`.
 
 ---
 

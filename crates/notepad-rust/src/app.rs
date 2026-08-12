@@ -180,6 +180,23 @@ fn apply_theme_change(theme_manager: &mut ThemeManager, settings: &mut nr_config
     }
 }
 
+/// Session index of the active tab, counting only path-backed documents.
+///
+/// `Session::open_documents` skips untitled tabs, so the restore side indexes
+/// into path-backed documents only; this computes the matching position.
+fn session_active_index<I>(tabs: I, active: Option<DocumentId>) -> usize
+where
+    I: IntoIterator<Item = (DocumentId, bool)>,
+{
+    let Some(active) = active else {
+        return 0;
+    };
+    tabs.into_iter()
+        .filter(|(_, has_path)| *has_path)
+        .position(|(id, _)| id == active)
+        .unwrap_or(0)
+}
+
 /// Load user-defined themes from `<config_dir>/themes/*.toml`, logging and
 /// skipping files that fail to parse.
 fn load_user_themes(theme_manager: &mut ThemeManager, config_dir: &std::path::Path) {
@@ -1717,11 +1734,18 @@ impl eframe::App for NotepadRustApp {
             })
             .collect();
 
-        // Persist active document index
-        self.config.session.active_document = self
-            .active_doc
-            .and_then(|id| self.tab_order.iter().position(|&tid| tid == id))
-            .unwrap_or(0);
+        // Persist active document index. The restore side indexes into the
+        // path-backed documents only (open_documents skips untitled tabs), so
+        // the position must be computed among path-backed tabs as well.
+        self.config.session.active_document = session_active_index(
+            self.tab_order.iter().map(|id| {
+                (
+                    *id,
+                    self.documents.get(id).map_or(false, |d| d.path.is_some()),
+                )
+            }),
+            self.active_doc,
+        );
 
         // Persist sidebar panel
         self.config.session.active_sidebar_panel = match self.sidebar_panel {
@@ -1778,6 +1802,23 @@ mod tests {
         apply_theme_change(&mut theme_manager, &mut settings, &initial);
         assert_eq!(theme_manager.active_theme().name, initial);
         assert_eq!(settings.theme.name, initial);
+    }
+
+    #[test]
+    fn session_active_index_skips_untitled_tabs() {
+        // Tabs: [untitled, file-a, file-b], active = file-b.
+        // open_documents only contains file-a and file-b, so the session
+        // index of file-b must be 1, not its tab position 2.
+        let tabs = vec![
+            (DocumentId(1), false),
+            (DocumentId(2), true),
+            (DocumentId(3), true),
+        ];
+        assert_eq!(session_active_index(tabs.clone(), Some(DocumentId(3))), 1);
+        assert_eq!(session_active_index(tabs.clone(), Some(DocumentId(2))), 0);
+        // Active tab is untitled (not restorable) or missing: fall back to 0.
+        assert_eq!(session_active_index(tabs.clone(), Some(DocumentId(1))), 0);
+        assert_eq!(session_active_index(tabs, None), 0);
     }
 
     #[test]
