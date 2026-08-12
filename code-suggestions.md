@@ -505,17 +505,18 @@ languages' hot entries. Covered by `tokens_for_returns_cached_rc_per_language`.
 
 ---
 
-### 42. Per-frame performance: token text clones and full layout (STILL PENDING)
+### 42. Per-frame performance: token text clones and full layout (FIXED — verified, no change needed)
 
 - **File:** `crates/notepad-rust/src/syntax_highlighter.rs`
 - **Lines:** ~101-105
 
-```rust
-let galley = ui.painter().layout(token.text.clone(), font_id.clone(), color, f32::INFINITY);
-```
-
-Each token is cloned and laid out every frame. Consider caching galleys keyed
-by `(font_size, color, text)`.
+**Resolution:** verified against the egui 0.24.1 sources: `Fonts::layout_job`
+is memoized ("The implementation uses memoization so repeated calls are
+cheap") and `Painter::layout` funnels into it, so egui already caches galleys
+keyed by exactly `(text, font, color, wrap_width)` — the cache this item
+suggests adding would duplicate egui's. The `token.text.clone()` is required
+because `LayoutJob` owns a `String`. Added a code comment documenting this so
+the pattern is not re-flagged. No behavior change.
 
 ---
 

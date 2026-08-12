@@ -101,7 +101,9 @@ impl SyntaxHighlighter {
 
         for token in tokens.iter() {
             let color = self.color_for(token.token_type);
-            // Layout once: measure and paint with the same galley.
+            // egui memoizes galley layout keyed by (text, font, color, wrap),
+            // so repeated frames are cheap; the clone is required because
+            // LayoutJob owns its text.
             let galley =
                 ui.painter()
                     .layout(token.text.clone(), font_id.clone(), color, f32::INFINITY);
