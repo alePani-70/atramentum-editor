@@ -13,15 +13,20 @@
 
 | Status | Count |
 |--------|-------|
-| FIXED | 39 |
+| FIXED | 53 |
 | PARTIALLY FIXED | 1 |
-| STILL PENDING | 15 |
+| KNOWN LIMITATION (documented, no fix) | 1 |
+| STILL PENDING | 0 |
 
 ## Highest-priority items still pending
 
-All HIGH-severity items have been fixed. Remaining work is the per-frame and
-per-keystroke performance group (#41–#46), syntax-highlighter correctness
-(#47–#50), and GUI cleanup (#51–#55).
+All actionable items are resolved. Two remain open by design:
+
+1. **#19 (PARTIALLY FIXED)** — backward literal search was fixed; line-column
+   conversion is still O(n) per call.
+2. **#48 (KNOWN LIMITATION)** — the syntax highlighter is per-line; block
+   comments/unterminated strings only colour the line where they start.
+   Documented in code.
 
 ---
 
@@ -574,7 +579,7 @@ progress/cancel UI would be a much larger change.
 
 ---
 
-### 47. Syntax highlighter: `//` treated as comment in every language (STILL PENDING)
+### 47. Syntax highlighter: `//` treated as comment in every language (FIXED)
 
 - **File:** `crates/notepad-rust/src/syntax_highlighter.rs`
 - **Lines:** ~221
