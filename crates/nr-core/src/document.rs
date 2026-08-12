@@ -897,6 +897,14 @@ impl Document {
         self.last_saved_rev = self.history.current_revision();
     }
 
+    /// Mark the document as modified without a content change.
+    ///
+    /// Used for non-content changes that still require a re-save, such as an
+    /// encoding or line-ending conversion.
+    pub fn mark_modified(&mut self) {
+        self.modified = true;
+    }
+
     /// Get the document title for display
     pub fn display_title(&self) -> String {
         if self.is_modified() {
@@ -1237,6 +1245,16 @@ pub enum Movement {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn mark_modified_flags_dirty_without_content_change() {
+        let mut doc = Document::new();
+        doc.mark_saved();
+        assert!(!doc.is_modified());
+        // A non-content change (e.g. encoding conversion) still needs a save.
+        doc.mark_modified();
+        assert!(doc.is_modified());
+    }
 
     #[test]
     fn test_detect_language_id() {

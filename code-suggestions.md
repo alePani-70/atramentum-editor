@@ -438,14 +438,16 @@ longer open the same file in a second tab.
 
 ---
 
-### 36. Encoding change does not mark document modified (STILL PENDING)
+### 36. Encoding change does not mark document modified (FIXED)
 
 - **File:** `crates/notepad-rust/src/menu_bar.rs`
 - **Lines:** ~303-307
 
-Setting `doc.encoding = enc;` does not update the modified flag. The tab shows
-no dot and closing does not prompt, even though saving will now write a
-different byte representation.
+**Resolution:** added `Document::mark_modified()` in nr-core for non-content
+changes that still require a re-save. The Encoding menu now calls it whenever
+the picked encoding differs from the current one, so the tab shows the
+dirty indicator and closing prompts. Covered by
+`mark_modified_flags_dirty_without_content_change`.
 
 ---
 

@@ -303,7 +303,12 @@ impl NotepadRustApp {
                             if ui.selectable_label(is_current, label).clicked() {
                                 if let Some(id) = self.active_doc {
                                     if let Some(doc) = self.documents.get_mut(&id) {
-                                        doc.encoding = enc;
+                                        if !is_current {
+                                            doc.encoding = enc;
+                                            // Re-encoding changes the bytes on
+                                            // disk, so the document is dirty.
+                                            doc.mark_modified();
+                                        }
                                     }
                                 }
                                 self.set_status(&format!("Encoding set to: {}", label));
