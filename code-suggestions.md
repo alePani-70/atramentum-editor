@@ -330,15 +330,15 @@ on mismatch.
 
 ---
 
-### 25. `flatten_text` handling of leading whitespace (STILL PENDING)
+### 25. `flatten_text` handling of leading whitespace (FIXED — verified behavior)
 
 - **File:** `crates/nr-format/src/xml.rs`
 - **Lines:** ~291-311
 
-When text starts with whitespace, contains a newline, then more whitespace,
-the leading whitespace is preserved but the post-newline whitespace is
-collapsed. This can produce unexpected single-space output for content such as
-`"  \n  "`. Verify against desired formatting rules.
+**Resolution:** Traced and pinned with tests (`flatten_text_newline_whitespace_rules`):
+a newline swallows the whitespace run *after* it and joins with a single space;
+whitespace *before* the newline is preserved, and all callers `.trim()` the
+result, so `"  \n  "` formats to empty text as intended. No code change needed.
 
 ---
 

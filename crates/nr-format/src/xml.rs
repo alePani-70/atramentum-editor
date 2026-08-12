@@ -582,6 +582,17 @@ mod tests {
     }
 
     #[test]
+    fn flatten_text_newline_whitespace_rules() {
+        // Pin the verified behavior (review item #25): a newline swallows the
+        // whitespace run AFTER it and joins with a single space; whitespace
+        // before the newline is preserved (callers trim the result).
+        assert_eq!(flatten_text("  \n  "), "  "); // callers trim() -> ""
+        assert_eq!(flatten_text("a\n  b"), "a b");
+        assert_eq!(flatten_text("a  \n\n  b"), "a  b");
+        assert_eq!(flatten_text("plain text"), "plain text");
+    }
+
+    #[test]
     fn html_void_no_extra_indent() {
         let src = "<html><body><br><p>text</p></body></html>";
         let out = XmlFormatter.format(src, &s4()).unwrap();
