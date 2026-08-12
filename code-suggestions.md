@@ -451,17 +451,18 @@ dirty indicator and closing prompts. Covered by
 
 ---
 
-### 37. Language menu "C++" does not highlight (STILL PENDING)
+### 37. Language menu "C++" does not highlight (FIXED)
 
 - **Files:** `crates/notepad-rust/src/menu_bar.rs` (~335),
   `crates/notepad-rust/src/syntax_highlighter.rs` (~610, ~958)
 
-The menu stores `"c++"`, but the highlighter table matches `"cpp"` or `"c"`.
-Selecting C++ from the menu gives plain-text colouring. (C# happens to work
-because the highlighter also matches `"c#"`.)
+**Resolution:** the highlighter keyword/type tables now match `"c++"` in
+addition to `"cpp"` (both match sites). This also repairs sessions saved with
+`language_id = "c++"`. Covered by
+`cpp_language_id_matches_cpp_keywords_and_types`.
 
-**Suggested fix:** map the menu entry to `"cpp"` instead of lowercasing the
-label.
+Note: the menu also offers PHP/TOML/CSS/Markdown, which have no highlighter
+table at all — a separate gap not tracked here.
 
 ---
 

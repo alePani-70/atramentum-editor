@@ -607,7 +607,7 @@ impl SyntaxHighlighter {
                 "volatile",
                 "while",
             ],
-            "cpp" | "c" => &[
+            "cpp" | "c++" | "c" => &[
                 "alignas",
                 "alignof",
                 "and",
@@ -955,7 +955,7 @@ impl SyntaxHighlighter {
                 "Nullable",
                 "ValueTuple",
             ],
-            "cpp" | "c" => &[
+            "cpp" | "c++" | "c" => &[
                 "string",
                 "vector",
                 "map",
@@ -1105,5 +1105,34 @@ impl SyntaxHighlighter {
         }
         merged.push(current);
         merged
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn highlighter() -> SyntaxHighlighter {
+        let manager = nr_theme::ThemeManager::new();
+        SyntaxHighlighter::from_theme(manager.active_theme())
+    }
+
+    #[test]
+    fn cpp_language_id_matches_cpp_keywords_and_types() {
+        let h = highlighter();
+        // The Language menu stores "C++" lowercased as "c++"; it must match
+        // the C++ keyword/type lists like "cpp" does (review item #37).
+        for lang in ["cpp", "c++"] {
+            assert!(
+                h.try_match_keyword("int", lang).is_some(),
+                "keyword `int` should match for {lang}"
+            );
+            assert!(
+                h.try_match_type("size_t", lang).is_some(),
+                "type `size_t` should match for {lang}"
+            );
+        }
+        // C# continues to work via its own id.
+        assert!(h.try_match_keyword("namespace", "c#").is_some());
     }
 }
