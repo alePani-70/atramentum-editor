@@ -447,34 +447,53 @@ impl NotepadRustApp {
 
     /// Render go to line dialog
     pub fn goto_line_dialog(&mut self, ctx: &egui::Context) {
+        let mut goto = false;
+        let mut close = false;
         egui::Window::new("Go To Line")
             .collapsible(false)
             .resizable(false)
             .show(ctx, |ui| {
                 ui.horizontal(|ui| {
                     ui.label("Line number:");
-                    ui.text_edit_singleline(&mut self.goto_line_input);
+                    let response = ui.text_edit_singleline(&mut self.goto_line_input);
+                    // Auto-focus the input when the dialog opens (i.e. while
+                    // no other widget holds focus).
+                    if ui.ctx().memory(|m| m.focus().is_none()) {
+                        response.request_focus();
+                    }
+                    // Enter confirms the dialog.
+                    if response.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter)) {
+                        goto = true;
+                    }
                 });
                 ui.horizontal(|ui| {
                     if ui.button("Go").clicked() {
-                        if let Ok(line_num) = self.goto_line_input.parse::<usize>() {
-                            if let Some(id) = self.active_doc {
-                                if let Some(doc) = self.documents.get_mut(&id) {
-                                    let line_idx = line_num.saturating_sub(1);
-                                    if line_idx < doc.line_count() {
-                                        doc.set_cursor_line_col(line_idx, 0);
-                                        self.set_status(&format!("Go to line {}", line_num));
-                                    }
-                                }
-                            }
-                        }
-                        self.goto_line_visible = false;
+                        goto = true;
                     }
                     if ui.button("Cancel").clicked() {
-                        self.goto_line_visible = false;
+                        close = true;
                     }
                 });
             });
+
+        if goto {
+            if let Ok(line_num) = self.goto_line_input.parse::<usize>() {
+                if let Some(id) = self.active_doc {
+                    if let Some(doc) = self.documents.get_mut(&id) {
+                        let line_idx = line_num.saturating_sub(1);
+                        if line_idx < doc.line_count() {
+                            doc.set_cursor_line_col(line_idx, 0);
+                            self.set_status(&format!("Go to line {}", line_num));
+                        }
+                    }
+                }
+            }
+            close = true;
+        }
+        if close {
+            self.goto_line_visible = false;
+            self.goto_line_input.clear();
+        }
     }
 
     /// Render about dialog

@@ -466,13 +466,16 @@ table at all — a separate gap not tracked here.
 
 ---
 
-### 38. Go To Line dialog UX issues (STILL PENDING)
+### 38. Go To Line dialog UX issues (FIXED)
 
 - **File:** `crates/notepad-rust/src/app_toolbars.rs`
 - **Lines:** ~449-478
 
-The input is never auto-focused, Enter does not confirm (only the "Go" button
-does), and the previous value is never cleared.
+**Resolution:** the input now auto-focuses when the dialog opens (requests
+focus while no widget holds it), Enter confirms via the standard
+`lost_focus + Enter pressed` pattern, and the input is cleared whenever the
+dialog closes (Go or Cancel). The jump logic was hoisted out of the UI
+closure unchanged.
 
 ---
 
