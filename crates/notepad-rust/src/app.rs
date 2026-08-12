@@ -28,6 +28,10 @@ pub struct TreeEntry {
     pub is_dir: bool,
 }
 
+/// Maximum matches collected by find-in-files; the search runs on the UI
+/// thread, so results are capped to keep the app responsive.
+const MAX_SEARCH_RESULTS: usize = 1000;
+
 /// A search result in find-in-files
 #[derive(Debug, Clone)]
 pub struct SearchResultItem {
@@ -587,10 +591,13 @@ impl NotepadRustApp {
             ..Default::default()
         };
         let mut results = Vec::new();
+        // Cap the total matches: the search runs on the UI thread, so an
+        // unbounded result set can hang the app on large projects.
+        let mut capped = false;
         // "*" matches all files regardless of extension.
         let match_any = extensions.iter().any(|e| e == "*");
 
-        for entry in walkdir::WalkDir::new(root) {
+        'walk: for entry in walkdir::WalkDir::new(root) {
             let entry = match entry {
                 Ok(e) => e,
                 Err(_) => continue,
@@ -648,20 +655,26 @@ impl NotepadRustApp {
                             column: m.column,
                             line_content,
                         });
+                        if results.len() >= MAX_SEARCH_RESULTS {
+                            capped = true;
+                            break 'walk;
+                        }
                     }
                 }
                 Err(_) => {}
             }
         }
 
+        let count = results.len();
         self.search_results = results;
         self.set_status(&format!(
-            "Found {} match{}",
-            self.search_results.len(),
-            if self.search_results.len() == 1 {
-                ""
+            "Found {} match{}{}",
+            count,
+            if count == 1 { "" } else { "es" },
+            if capped {
+                format!(" (capped at {})", MAX_SEARCH_RESULTS)
             } else {
-                "es"
+                String::new()
             }
         ));
     }

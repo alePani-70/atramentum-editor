@@ -560,16 +560,17 @@ to a worker would be a larger change and is not needed at current scale.
 
 ---
 
-### 46. Find-in-files is synchronous and unbounded (STILL PENDING)
+### 46. Find-in-files is synchronous and unbounded (FIXED — capped; still synchronous)
 
 - **File:** `crates/notepad-rust/src/app.rs`
 - **Lines:** ~538-605 (`search_in_folder`)
 
-The search reads files and runs regex on the UI thread, and result rendering
-in `sidebar.rs` has no cap. Large projects hang the app.
-
-**Suggested fix:** spawn a worker thread + channel, cap results, and show a
-progress/cancel UI.
+**Resolution:** results are now capped at `MAX_SEARCH_RESULTS` (1000); the
+walk stops at the cap and the status line notes "(capped at 1000)". This
+bounds the worst-case search time and result-list rendering. The search
+itself remains on the UI thread: it is only triggered by an explicit Search
+action (not per keystroke) and already skips files > 1 MB; a worker-thread +
+progress/cancel UI would be a much larger change.
 
 ---
 
