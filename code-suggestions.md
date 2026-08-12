@@ -624,13 +624,14 @@ at column 0; a mid-line `#` now renders as plain text. Covered by
 
 ---
 
-### 51. Unused dependencies in GUI crate (STILL PENDING)
+### 51. Unused dependencies in GUI crate (FIXED)
 
 - **File:** `crates/notepad-rust/Cargo.toml`
 
-`cosmic-text`, `fontdue`, `tokio`, `ignore`, and `chrono` are declared but not
-used in `src/`. Folder walking uses `walkdir`, not `ignore`. Remove them to
-reduce build time and binary size.
+**Resolution:** verified no code anywhere in the workspace references them,
+then removed `cosmic-text`, `fontdue`, `tokio`, `ignore`, and `chrono` from
+the GUI crate, plus the now-unreferenced `tokio`/`chrono` workspace
+definitions. Full workspace test run is green.
 
 ---
 

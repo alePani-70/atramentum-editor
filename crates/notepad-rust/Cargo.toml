@@ -22,12 +22,6 @@ nr-format = { path = "../nr-format" }
 eframe = { version = "0.24", features = ["default"] }
 egui = "0.24"
 
-# COSMIC Text for font rendering and text layout
-cosmic-text = "0.11"
-
-# Fontdue for glyph rasterization
-fontdue = "0.8"
-
 # Image loading for icons
 image = { version = "0.24", default-features = false, features = ["png"] }
 
@@ -37,9 +31,6 @@ anyhow.workspace = true
 # Serialization
 serde.workspace = true
 toml.workspace = true
-
-# Async runtime
-tokio.workspace = true
 
 # Logging
 tracing.workspace = true
@@ -59,12 +50,6 @@ walkdir = "2.4"
 
 # winapi features required by eframe and runtime check
 winapi = { version = "0.3", features = ["winuser", "windef", "libloaderapi"] }
-
-# Ignore patterns (.gitignore)
-ignore = "0.4"
-
-# Time
-chrono.workspace = true
 
 [build-dependencies]
 # (empty — static_vcruntime removed; VCRuntime is now dynamically linked)
