@@ -648,14 +648,16 @@ status messages and recent-files behavior are unchanged.
 
 ---
 
-### 53. `write_file_atomic` temp naming and cleanup (STILL PENDING)
+### 53. `write_file_atomic` temp naming and cleanup (FIXED)
 
 - **File:** `crates/notepad-rust/src/app.rs`
 - **Lines:** ~43-53
 
-The temp file is named `target.ext.tmp`. Leftover `.tmp` files are never
-cleaned on failure, and file attributes/permissions of the original are lost
-on rename.
+**Resolution:** the temp file is now removed when any step fails, and the
+original file's permissions are copied onto the temp (best effort) so they
+survive the rename. The sibling `target.ext.tmp` naming is kept — it is
+required for same-volume atomic rename. Covered by
+`write_file_atomic_writes_and_cleans_up`.
 
 ---
 

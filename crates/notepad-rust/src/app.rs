@@ -44,6 +44,8 @@ pub struct SearchResultItem {
 
 /// Write bytes to a file atomically: write to a temporary sibling file first,
 /// then rename over the target so a crash mid-write can't corrupt the file.
+/// The temp file is removed on failure, and the original file's permissions
+/// are copied onto the temp (best effort) so they survive the rename.
 fn write_file_atomic(path: &std::path::Path, bytes: &[u8]) -> std::io::Result<()> {
     let mut tmp = path.to_path_buf();
     let tmp_ext = path
@@ -52,9 +54,21 @@ fn write_file_atomic(path: &std::path::Path, bytes: &[u8]) -> std::io::Result<()
         .map(|e| format!("{}.tmp", e))
         .unwrap_or_else(|| "tmp".to_string());
     tmp.set_extension(tmp_ext);
-    std::fs::write(&tmp, bytes)?;
-    std::fs::rename(&tmp, path)?;
-    Ok(())
+
+    let result = (|| -> std::io::Result<()> {
+        std::fs::write(&tmp, bytes)?;
+        // Best-effort: keep the original file's permissions across the rename.
+        if let Ok(meta) = std::fs::metadata(path) {
+            let _ = std::fs::set_permissions(&tmp, meta.permissions());
+        }
+        std::fs::rename(&tmp, path)?;
+        Ok(())
+    })();
+    if result.is_err() {
+        // Don't leave a stray temp file behind on failure.
+        let _ = std::fs::remove_file(&tmp);
+    }
+    result
 }
 
 /// The main application state
@@ -1813,6 +1827,35 @@ impl eframe::App for NotepadRustApp {
 mod tests {
     use super::*;
     use nr_theme::ThemeManager;
+
+    #[test]
+    fn write_file_atomic_writes_and_cleans_up() {
+        let dir = std::env::temp_dir().join(format!(
+            "notepad-rust-atomic-test-{}",
+            std::process::id()
+        ));
+        std::fs::create_dir_all(&dir).unwrap();
+
+        // Success: content written, no temp file left behind.
+        let target = dir.join("note.txt");
+        write_file_atomic(&target, b"hello").unwrap();
+        assert_eq!(std::fs::read(&target).unwrap(), b"hello");
+        assert!(!dir.join("note.txt.tmp").exists());
+
+        // Overwrite an existing file still works.
+        write_file_atomic(&target, b"world").unwrap();
+        assert_eq!(std::fs::read(&target).unwrap(), b"world");
+        assert!(!dir.join("note.txt.tmp").exists());
+
+        // Failure: renaming over a directory fails; the temp file must be
+        // cleaned up.
+        let dir_target = dir.join("subdir");
+        std::fs::create_dir_all(&dir_target).unwrap();
+        assert!(write_file_atomic(&dir_target, b"nope").is_err());
+        assert!(!dir.join("subdir.tmp").exists());
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 
     #[test]
     fn theme_change_is_persisted_in_settings() {
