@@ -23,6 +23,22 @@ impl Row {
     }
 }
 
+/// Open the system file explorer at the folder containing `path`.
+fn open_in_explorer(path: &std::path::Path) {
+    let Some(folder) = path.parent() else { return };
+    #[cfg(windows)]
+    {
+        let _ = std::process::Command::new("explorer").arg(folder).spawn();
+    }
+    #[cfg(target_os = "macos")]
+    {
+        let _ = std::process::Command::new("open").arg(folder).spawn();
+    }
+    #[cfg(all(unix, not(target_os = "macos")))]
+    {
+        let _ = std::process::Command::new("xdg-open").arg(folder).spawn();
+    }
+}
 
 impl NotepadRustApp {
     /// Render the tab bar below the toolbar
@@ -165,6 +181,15 @@ impl NotepadRustApp {
                         self.close_tab(*id);
                     }
 
+                    // Hover tooltip: full path of the file ("Unsaved
+                    // document" when there is no path on disk yet).
+                    let full_path = self.documents.get(id).and_then(|doc| doc.path.clone());
+                    let hover_text = match &full_path {
+                        Some(path) => path.to_string_lossy().into_owned(),
+                        None => "Unsaved document".to_string(),
+                    };
+                    let title_response = title_response.on_hover_text(hover_text);
+
                     // Context menu
                     let _ = title_response.context_menu(|ui| {
                         if ui.button("Close").clicked() {
@@ -188,15 +213,26 @@ impl NotepadRustApp {
                             ui.close_menu();
                         }
                         ui.separator();
-                        let path_to_copy = self
-                            .documents
-                            .get(id)
-                            .and_then(|doc| doc.path.clone());
-                        if let Some(path) = path_to_copy {
-                            if ui.button("Copy Full Path").clicked() {
+                        // Disabled for unsaved documents (no path on disk).
+                        let has_path = full_path.is_some();
+                        if ui
+                            .add_enabled(has_path, egui::Button::new("Copy Path"))
+                            .clicked()
+                        {
+                            if let Some(ref path) = full_path {
                                 self.copy_to_clipboard(&path.to_string_lossy());
-                                ui.close_menu();
+                                self.set_status(&format!("Copied: {}", path.display()));
                             }
+                            ui.close_menu();
+                        }
+                        if ui
+                            .add_enabled(has_path, egui::Button::new("Explore Folder"))
+                            .clicked()
+                        {
+                            if let Some(ref path) = full_path {
+                                open_in_explorer(path);
+                            }
+                            ui.close_menu();
                         }
                     });
 
