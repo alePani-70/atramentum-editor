@@ -40,9 +40,10 @@
 
 ## Optional follow-up ideas (found during the pass, intentionally not done)
 
-- **Missing highlighter tables**: the Language menu offers PHP, TOML, CSS,
-  and Markdown, but the highlighter has no keyword/type tables for them
-  (noted in `code-suggestions.md` under #37).
+- ~~Missing highlighter tables~~ — DONE (`php_toml_css_tables` test): PHP,
+  TOML, and CSS keyword/type tables added; TOML/PHP `#` comments enabled.
+  Markdown needs no word table — its constructs (headers, quotes, lists) are
+  line-start markers already handled by the tokenizer.
 - **#46 remainder**: find-in-files is capped (1000 matches) but still runs on
   the UI thread. If large-project searches feel slow, move the walk to a
   worker thread with a channel + progress/cancel UI.

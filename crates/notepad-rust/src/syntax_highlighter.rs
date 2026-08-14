@@ -242,7 +242,8 @@ impl SyntaxHighlighter {
                 | "php"
         );
         if (text.starts_with("//") && slash_slash_comment)
-            || text.starts_with("#") && (lang == "python" || lang == "yaml" || lang == "ruby")
+            || text.starts_with("#")
+                && matches!(lang, "python" | "yaml" | "ruby" | "toml" | "php")
         {
             return Some((
                 Token {
@@ -851,6 +852,33 @@ impl SyntaxHighlighter {
             "prolog" => &[
                 "public", "visible", "not", "on", ":-", "-->", "!", "[!", "!]",
             ],
+            "php" => &[
+                "abstract", "and", "array", "as", "break", "callable", "case", "catch",
+                "class", "clone", "const", "continue", "declare", "default", "do", "echo",
+                "else", "elseif", "empty", "enddeclare", "endfor", "endforeach", "endif",
+                "endswitch", "endwhile", "enum", "extends", "final", "finally", "fn",
+                "for", "foreach", "function", "global", "goto", "if", "implements",
+                "include", "include_once", "instanceof", "insteadof", "interface", "isset",
+                "list", "match", "namespace", "new", "or", "print", "private",
+                "protected", "public", "readonly", "require", "require_once", "return",
+                "static", "switch", "throw", "trait", "try", "unset", "use", "var",
+                "while", "xor", "yield", "true", "false", "null",
+            ],
+            "toml" => &["true", "false"],
+            "css" => &[
+                // At-rule names and value keywords. Hyphenated compounds come
+                // before their prefixes: `-` is a word boundary in this
+                // matcher, so "inline" would otherwise match inside
+                // "inline-block".
+                "inline-block",
+                "space-between", "space-around", "space-evenly",
+                "media", "supports", "keyframes", "import", "charset", "font-face",
+                "important", "inherit", "initial", "unset", "auto", "none", "normal",
+                "solid", "dashed", "dotted", "absolute", "relative", "fixed",
+                "sticky", "static", "block", "inline", "flex", "grid", "hidden",
+                "visible", "bold", "italic", "center", "wrap", "nowrap", "row",
+                "column",
+            ],
             _ => &[],
         };
 
@@ -1046,6 +1074,31 @@ impl SyntaxHighlighter {
                 "NUMERIC",
                 "BLOB",
                 "NULL",
+            ],
+            "php" => &[
+                "int", "float", "string", "bool", "boolean", "integer", "double",
+                "object", "iterable", "self", "parent", "mixed", "void",
+            ],
+            "css" => &[
+                // Properties; hyphenated compounds before their prefixes (`-`
+                // is a word boundary in this matcher).
+                "grid-template-columns", "grid-template-rows", "background-color",
+                "background-image", "background", "border-radius", "border-color",
+                "border-width", "border-style", "border", "margin-top", "margin-right",
+                "margin-bottom", "margin-left", "margin", "padding-top",
+                "padding-right", "padding-bottom", "padding-left", "padding",
+                "font-family", "font-size", "font-weight", "font-style",
+                "line-height", "letter-spacing", "text-align", "text-decoration",
+                "text-transform", "vertical-align", "justify-content", "align-items",
+                "align-self", "align-content", "flex-direction", "flex-wrap",
+                "flex-grow", "flex-shrink", "flex-basis", "grid-column", "grid-row",
+                "grid-area", "z-index", "box-shadow", "box-sizing", "white-space",
+                "word-wrap", "pointer-events", "user-select", "object-fit",
+                "aspect-ratio", "max-width", "min-width", "max-height", "min-height",
+                "display", "position", "overflow", "cursor", "transition",
+                "transform", "opacity", "color", "width", "height", "top", "right",
+                "bottom", "left", "gap", "inset", "order", "float", "clear",
+                "visibility", "content",
             ],
             _ => &[],
         };
@@ -1254,5 +1307,39 @@ mod tests {
         let header = h.tokens_for("# Title", Some("markdown"));
         assert_eq!(header[0].text, "#");
         assert_eq!(header[0].token_type, "keyword");
+    }
+
+    #[test]
+    fn php_toml_css_tables() {
+        let h = highlighter();
+
+        // PHP keywords and types (the Language menu stores "php").
+        assert!(h.try_match_keyword("function", "php").is_some());
+        // "for" is a prefix of "foreach": the boundary rule must skip "for".
+        assert!(h.try_match_keyword("foreach", "php").is_some());
+        assert!(h.try_match_type("string", "php").is_some());
+        // PHP supports both // and # comments.
+        let php = h.tokens_for("$x = 1; # note", Some("php"));
+        assert!(php.iter().any(|t| t.token_type == "comment"));
+
+        // TOML booleans and # comments.
+        assert!(h.try_match_keyword("true", "toml").is_some());
+        let toml = h.tokens_for("# a comment", Some("toml"));
+        assert!(toml.iter().any(|t| t.token_type == "comment"));
+
+        // CSS: hyphenated property is one "type" token.
+        let css = h.tokens_for("font-size: 12px", Some("css"));
+        assert!(
+            css.iter().any(|t| t.text == "font-size" && t.token_type == "type"),
+            "font-size should be one type token: {css:?}"
+        );
+        // Prefix trap: inline-block is one keyword token, not inline + -block.
+        let css2 = h.tokens_for("display: inline-block", Some("css"));
+        assert!(
+            css2
+                .iter()
+                .any(|t| t.text == "inline-block" && t.token_type == "keyword"),
+            "inline-block should be one keyword token: {css2:?}"
+        );
     }
 }
