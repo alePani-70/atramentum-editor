@@ -23,6 +23,29 @@ impl Row {
     }
 }
 
+/// Render a path for display/clipboard, stripping the Windows
+/// extended-length prefix (`\\?\`) that `std::fs::canonicalize` returns.
+/// Only stripped for ordinary drive paths (`\\?\C:\...` -> `C:\...`);
+/// `\\?\UNC\server\share` becomes `\\server\share`. Anything else is left
+/// untouched.
+fn display_path(path: &std::path::Path) -> String {
+    let s = path.to_string_lossy();
+    if let Some(rest) = s.strip_prefix(r"\\?\UNC\") {
+        format!(r"\\{}", rest)
+    } else if let Some(rest) = s.strip_prefix(r"\\?\") {
+        let is_drive_path = rest.len() >= 2
+            && rest.as_bytes()[0].is_ascii_alphabetic()
+            && rest.as_bytes()[1] == b':';
+        if is_drive_path {
+            rest.to_string()
+        } else {
+            s.into_owned()
+        }
+    } else {
+        s.into_owned()
+    }
+}
+
 /// Open the system file explorer at the folder containing `path`.
 fn open_in_explorer(path: &std::path::Path) {
     let Some(folder) = path.parent() else { return };
@@ -185,7 +208,7 @@ impl NotepadRustApp {
                     // document" when there is no path on disk yet).
                     let full_path = self.documents.get(id).and_then(|doc| doc.path.clone());
                     let hover_text = match &full_path {
-                        Some(path) => path.to_string_lossy().into_owned(),
+                        Some(path) => display_path(path),
                         None => "Unsaved document".to_string(),
                     };
                     let title_response = title_response.on_hover_text(hover_text);
@@ -220,8 +243,9 @@ impl NotepadRustApp {
                             .clicked()
                         {
                             if let Some(ref path) = full_path {
-                                self.copy_to_clipboard(&path.to_string_lossy());
-                                self.set_status(&format!("Copied: {}", path.display()));
+                                let shown = display_path(path);
+                                self.copy_to_clipboard(&shown);
+                                self.set_status(&format!("Copied: {}", shown));
                             }
                             ui.close_menu();
                         }
@@ -1169,6 +1193,30 @@ fn ceil_char_boundary(s: &str, byte: usize) -> usize {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn display_path_strips_verbatim_prefix() {
+        // std::fs::canonicalize on Windows returns \\?\-prefixed paths; the
+        // tooltip/clipboard should show the plain form.
+        assert_eq!(
+            display_path(std::path::Path::new(r"\\?\C:\dev\file.txt")),
+            r"C:\dev\file.txt"
+        );
+        assert_eq!(
+            display_path(std::path::Path::new(r"\\?\UNC\server\share\f.txt")),
+            r"\\server\share\f.txt"
+        );
+        // Ordinary paths pass through unchanged.
+        assert_eq!(
+            display_path(std::path::Path::new(r"C:\dev\file.txt")),
+            r"C:\dev\file.txt"
+        );
+        // Non-drive verbatim paths keep their prefix.
+        assert_eq!(
+            display_path(std::path::Path::new(r"\\?\Volume{guid}\f")),
+            r"\\?\Volume{guid}\f"
+        );
+    }
 
     #[test]
     fn wrap_line_rows_no_wrap_for_short_line() {
