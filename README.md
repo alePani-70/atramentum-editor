@@ -7,16 +7,22 @@ under `%APPDATA%`.
 
 ## Features
 
-- **Multi-document tabs** with unsaved-change indicators
+- **Multi-document tabs** with unsaved-change indicators, full-path tooltips,
+  and a context menu (Close / Close Others / Close All / Copy Path /
+  Explore Folder)
 - **Syntax highlighting** for Rust, Python, JavaScript/TypeScript, Go, Java,
-  C/C++, C#, PHP, JSON, YAML, XML, HTML, SQL, and Markdown
+  C/C++, C#, PHP, CSS, JSON, YAML, TOML, XML, HTML, SQL, Prolog, and Markdown
 - **Find and replace** with optional regex support
-- **Format document** — pretty-print JSON, XML, and HTML (`Alt+Shift+F`)
+- **Format document** — pretty-print JSON (key order preserved), XML, and
+  HTML (`Alt+Shift+F`)
 - **Multiple colour themes** — built-in themes plus support for custom
   user-defined themes
 - **File explorer sidebar** and cross-file search
 - **Multiple encoding support** — UTF-8, UTF-16, Windows-1252, and more
-- **Session restore** — reopens the files you had open last time
+- **Session restore** — reopens the files you had open last time, including
+  window size, position, and maximized state
+- **Command line** — `notepad-rust [FILE]...` opens files; `--help` /
+  `--version` supported; `--` forces remaining args to be treated as paths
 
 ## Building from source
 
@@ -61,6 +67,7 @@ Toolbar icons (`icons/`) are embedded into the binary at compile time via
 
 | File | Contents |
 |---|---|
+| [`SPEC.md`](SPEC.md) | Architecture and API spec (design, crate APIs, data flow, conventions) |
 | [`Doc/Manual.md`](Doc/Manual.md) | Full feature guide and keyboard shortcut reference |
 | [`Doc/Formatter.md`](Doc/Formatter.md) | How document formatting works and which languages are supported |
 | [`Doc/Themes.md`](Doc/Themes.md) | How to create and install custom colour themes |
@@ -69,7 +76,7 @@ Toolbar icons (`icons/`) are embedded into the binary at compile time via
 ### Custom themes
 
 Drop a `.toml` file into `%APPDATA%\NotepadRust\themes\`, following the same
-structure as the built-in themes in `crates/nr-theme/src/builtin_themes.rs`.
+structure as the built-in themes in `crates/nr-theme/assets/themes/`.
 The theme manager picks it up at startup.
 
 ## System requirements

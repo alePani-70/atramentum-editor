@@ -34,6 +34,8 @@ every feature available in the current release.
 | Drag and drop | Drag one or more files onto the editor window |
 
 Multiple file paths can be passed on the command line; each opens in its own tab.
+Use `--` before a path that starts with a dash, `--help` for usage, and
+`--version` to print the version.
 
 ### Saving files
 
@@ -84,7 +86,23 @@ continue with the remaining tabs.
 ### Switching tabs
 
 Click any tab in the tab bar to make it active.  The active tab's title is
-highlighted.
+highlighted.  Middle-click a tab to close it, and hover over a tab to see the
+file's full path as a tooltip.
+
+### Tab context menu
+
+Right-click a tab for more actions:
+
+| Action | Effect |
+|---|---|
+| Close | Close this tab (asks if unsaved) |
+| Close Others | Close every other tab |
+| Close All | Close all tabs (asks for each unsaved one) |
+| Copy Path | Copy the file's full path to the clipboard |
+| Explore Folder | Open File Explorer at the file's folder |
+
+Copy Path and Explore Folder are greyed out for documents that have never been
+saved (there is no path on disk yet).
 
 ### Recent files
 
@@ -293,8 +311,8 @@ NotepadRust auto-detects the file encoding when opening:
 | Windows-1252 (ANSI) | Fallback for non-UTF-8 files |
 
 The detected encoding is shown in the status bar.  The **Encoding** menu lets
-you manually specify the encoding; conversion on save is planned for a future
-release.
+you convert the document: choosing a different encoding marks the document as
+modified, and the next save writes the file in the newly selected encoding.
 
 ---
 

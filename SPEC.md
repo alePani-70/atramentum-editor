@@ -53,9 +53,9 @@ coordinated edits in several crates.
   calls `Rope::byte_to_char` for every operation.
 - Because byte offsets are used everywhere, any caller that passes an offset
   *inside* a multibyte UTF-8 sequence can panic (`Rope::byte_to_char` panics on
-  non-boundaries). `Document::set_cursor_line_col` floors to a boundary; other
-  helpers such as `move_vertically` and `move_line_up/down` do not always do so
-  (see `code-suggestions.md`).
+  non-boundaries). `Document::set_cursor_line_col`, `Document::slice`, and
+  `move_vertically` floor to a boundary (via the public
+  `Document::floor_char_boundary`); `move_line_up/down` do not always do so.
 
 ### 2.2 Document identity
 
@@ -148,7 +148,10 @@ Important methods:
 | `Document::new()` | Empty untitled doc, LF, UTF-8, one cursor at 0. |
 | `Document::from_text(text, path)` | Build from loaded file text; detects language from extension and line endings from content. |
 | `text(&self) -> String` | `rope.to_string()` — clones the whole buffer. |
-| `slice(start, end) -> String` | Byte-range slice; panics if start/end are not char boundaries. |
+| `slice(start, end) -> String` | Byte-range slice; non-boundary offsets are floored, never panics. |
+| `slice_char_count(start, end) -> usize` | Char count of a byte range in O(log n) via ropey metadata (no allocation). |
+| `floor_char_boundary(pos) -> usize` | Largest char-boundary offset ≤ pos (pos ≥ len is returned unchanged). |
+| `set_page_lines(n)` | Set the viewport height in lines used by PageUp/PageDown (GUI supplies it from the actual viewport; default 25). |
 | `line(idx) -> String` | Single line string, including trailing newline chars if present. |
 | `len(&self) -> usize` | Byte length. |
 | `line_count(&self) -> usize` | Cached line count, refreshed on every edit. |
@@ -163,7 +166,7 @@ Important methods:
 | `move_cursor(movement, extend_selection)` | Move all cursors. |
 | `set_selections`, `primary_selection`, `cursor_line_col`, `set_cursor_line_col` | Selection API. |
 | `undo`, `redo`, `can_undo`, `can_redo` | Undo/redo. |
-| `is_modified`, `mark_saved`, `revision` | Dirty tracking based on `History::current_revision()` vs `last_saved_rev`. |
+| `is_modified`, `mark_saved`, `mark_modified`, `revision` | Dirty tracking based on `History::current_revision()` vs `last_saved_rev`. `mark_modified` flags the doc dirty without a content change (e.g. encoding switch). |
 | `word_range_at(pos)` | `(start, end)` of word at byte offset. |
 
 `Movement` enum: `Left, Right, Up, Down, Home, End, PageUp, PageDown,
@@ -261,9 +264,10 @@ pub enum LineEnding { Lf, Crlf, Cr }
 | `.ari`/`.spc`/`.sp0` | `prolog` |
 | unknown | lowercased extension |
 
-Important: the **Language menu** in the GUI lowercases the display name
-(e.g. `"C++"` → `"c++"`), which does **not** match the highlighter table that
-expects `"cpp"`. The open-file path already maps `.cpp` to `"cpp"`.
+The **Language menu** in the GUI lowercases the display name (e.g. `"C++"` →
+`"c++"`); the highlighter tables accept both spellings where they differ
+(`"c++"` and `"cpp"`, `"c#"` and `"c_sharp"`). The open-file path already maps
+`.cpp` to `"cpp"`.
 
 ### 3.2 `nr-search` — search engine
 
@@ -296,12 +300,15 @@ Static methods on `SearchEngine`:
 
 Notes:
 - Empty pattern returns no matches.
-- `whole_word` is applied to literal matches; it is currently ignored for regex
-  matches.
+- `whole_word` is honored for both literal and regex matches (regex patterns
+  are wrapped in `\b(?:…)\b`).
 - Regexes are compiled with `(?i)` prefix when `case_sensitive == false`.
-- There is a thread-local single-entry regex cache.
-- The crate also defines `FindInFilesResult` / `FileMatch`, but no function
-  produces them yet (dead types at the moment).
+- A thread-local regex cache holds multiple entries keyed by
+  `(pattern, case_sensitive, whole_word)`.
+- Backward **case-sensitive** literal search scans right-to-left with
+  `rmatch_indices`. The case-insensitive backward path still scans forward
+  from 0 (no reverse case-fold matcher), and `byte_offset_to_line_col` is
+  O(offset) per `find_next` call — see `next-steps.md` (#19).
 
 ### 3.3 `nr-format` — pluggable formatters
 
@@ -325,14 +332,14 @@ pub struct FormatRegistry { ... }
 - `FormatRegistry::get_for_language(language_id)` returns the first matching
   formatter.
 
-JSON formatter parses with `serde_json::Value` and pretty-prints. By default
-`serde_json::Value` uses a `BTreeMap` for objects, so **object keys are sorted
-alphabetically** during formatting unless the `preserve_order` feature is added
-to `serde_json`.
+JSON formatter parses with `serde_json::Value` (with the `preserve_order`
+feature enabled, so **object key order is preserved**) and pretty-prints.
 
 XML/HTML formatter is a streaming tokenizer + renderer that re-indents elements,
 keeps inline/mixed content on one line when small enough, treats `<script>` and
-`<style>` as opaque raw text, and recognises HTML void elements.
+`<style>` as opaque raw text, and recognises HTML void elements. The renderer
+tracks open tag names on a stack: mismatched or unexpected closing tags and
+unclosed elements at EOF return `FormatError::ParseError`.
 
 ### 3.4 `nr-theme` — theme engine
 
@@ -352,9 +359,11 @@ pub struct Theme {
 
 `ThemeManager` (`src/lib.rs`):
 
-- `ThemeManager::new()` loads 13 built-in themes (see list below).
-- `load_from_file(path)` loads a theme from a TOML file (not currently used by
-  the GUI; `assets/themes/` is empty).
+- `ThemeManager::new()` loads 13 built-in themes (see list below). The
+  built-ins are TOML files under `crates/nr-theme/assets/themes/`, embedded at
+  compile time with `include_str!` and parsed by `builtin_themes.rs`.
+- `load_from_file(path)` loads a theme from a TOML file; the GUI calls this at
+  startup for every `*.toml` in `<config_dir>/themes/` (user themes).
 - `active_theme()` returns the current theme with fallback chain:
   active → `"Deep Sea"` → `"Dark+"` → any loaded → default.
 - `set_active(name)` switches theme.
@@ -374,7 +383,8 @@ Colour accessors (`Theme`):
 - `syntax_color(token_type)` maps token type strings such as `"keyword"`,
   `"string"`, `"comment.doc"`, `"type.builtin"`, etc. to `ecolor::Color32`.
 
-`hex_to_color32` supports `#RGB`, `#RRGGBB`, and `#RRGGBBAA`.
+`hex_to_color32` supports `#RGB`, `#RRGGBB`, and `#RRGGBBAA` and is memoized
+with a thread-local cache.
 ### 3.5 `nr-config` — configuration persistence
 
 Public types (`src/lib.rs`):
@@ -392,21 +402,23 @@ pub struct ConfigManager {
 `session.toml` from the config directory; missing files use defaults.
 `ConfigManager::save()` writes all three atomically.
 
-Important sub-structs in `settings.rs`:
+Important sub-structs in `settings.rs` (only live fields remain — dead fields
+were removed; serde ignores unknown keys so old config files still load):
 
 ```rust
 Settings { editor, ui, theme, search, lsp, files }
-EditorSettings { font_family, font_size, tab_size, use_spaces, word_wrap, ... }
+EditorSettings { font_family, font_size, tab_size, use_spaces, word_wrap,
+                 line_numbers, highlight_current_line }
 UISettings { show_toolbar, show_status_bar, show_sidebar, sidebar_width,
-             recent_files_limit, tab_size, window_width, window_height,
-             window_maximized, ... }
+             recent_files_limit, tab_size, tab_close_buttons, tab_multiline }
 ThemeSettings { name: String }
 SearchSettings { case_sensitive, whole_word, use_regex, preserve_case }
 LSPSettings { enabled, diagnostics_enabled, auto_complete, hover_enabled,
               goto_definition, format_on_save }
-FileSettings { default_encoding, default_line_ending, backup_before_save,
-               trim_trailing_whitespace, ensure_final_newline, mmap_threshold_mb }
+FileSettings { default_encoding, default_line_ending }
 ```
+
+`ConfigError` has two variants: `IoError` and `SerializeError`.
 
 Session (`session.rs`):
 
@@ -436,9 +448,11 @@ WindowState { width, height, pos_x, pos_y, maximized }
   (e.g. `"SaveAs"`).
 - `KeyChord::parse` normalises case and modifier order.
 - Default bindings are defined in `KeyBindings::with_defaults()`.
-- **Current caveat:** the GUI does not use `KeyBindings::get_action`; shortcuts
-  are hardcoded in `app.rs` and `editor_view.rs`. Editing `keybindings.toml`
-  therefore has no effect right now.
+- **Caveat:** only *global* shortcuts (File/Edit/Search/View actions) are
+  resolved through `KeyBindings::get_action` (see `app_actions.rs`);
+  editing keys handled inside `editor_view.rs::handle_editor_input` (arrows,
+  selection, word moves, Enter/Tab, etc.) remain hardcoded, so
+  `keybindings.toml` cannot remap those.
 
 ## 4. GUI crate (`notepad-rust`)
 
@@ -447,9 +461,12 @@ WindowState { width, height, pos_x, pos_y, maximized }
 - On release Windows builds the app is a windows subsystem binary (no console).
 - `check_vc_runtime()` tries to load `vcruntime140.dll`; if missing it shows a
   `MessageBoxA` and exits.
-- Loads `ConfigManager`, restores window geometry from `session.window`, collects
-  CLI args as initial file paths, and runs `eframe::run_native` with
+- Loads `ConfigManager`, restores window geometry from `session.window`
+  (including the maximized state), and runs `eframe::run_native` with
   `NotepadRustApp::new`.
+- CLI args go through `parse_cli_args`: `-h`/`--help` and `-V`/`--version`
+  print and exit, unknown `--flags` are ignored, everything after `--` is
+  treated as a file path.
 
 ### 4.2 Central state (`app.rs`)
 
@@ -478,6 +495,7 @@ find_case_sensitive, find_origin, find_bar_just_shown,
 sidebar_visible, sidebar_panel, sidebar_width,
 opened_folder, folder_entries, expanded_folders,
 folder_filter_query, folder_filter_cache,
+folder_filter_dirty,          // 200 ms debounce for the filter tree walk
 search_results, search_extensions, find_in_files_visible,
 
 // State machines for close / reload / quit
@@ -489,7 +507,9 @@ last_file_check, window_had_focus,
 
 // Caches
 highlighter: Option<SyntaxHighlighter>, highlighter_theme,
-max_line_cache, applied_theme_name, prefs_theme_backup,
+max_line_cache,               // (doc, revision) -> max line chars
+find_text_cache,              // (doc, revision) -> whole text for find/replace
+applied_theme_name, prefs_theme_backup,
 
 // Misc
 icons, internal_clipboard,
@@ -517,7 +537,8 @@ word_wrap, show_minimap, highlight_current_line, font_size,
    - Decay status message timeout.
    - Global keyboard shortcuts (Ctrl+N/O/S/W/F/H/G, F3/Shift+F3).
    - Drag-and-drop file handling.
-2. Track window geometry into `config.session.window`.
+2. Track window geometry (size, position, maximized) into
+   `config.session.window`.
 3. `apply_theme_style(ctx)` if theme changed.
 4. `menu_bar(ctx, frame)` (top panel, 24 px).
 5. Toolbar top panel (36 px) if visible.
@@ -534,8 +555,10 @@ word_wrap, show_minimap, highlight_current_line, font_size,
 9. Tab bar top panel (30 px) → `tab_bar_content`.
 10. `CentralPanel` → `editor_area`.
 
-`on_exit` serialises open file-backed docs, active doc index, sidebar state,
-and calls `config.save()`.
+`on_exit` serialises open file-backed docs, the active doc index (computed
+among path-backed tabs only, matching the filtered `open_documents` list), the
+view toggles (toolbar, status bar, line numbers, highlight current line) back
+into `config.settings`, sidebar state, and calls `config.save()`.
 
 ### 4.4 File responsibilities
 
@@ -544,10 +567,10 @@ and calls `config.save()`.
 | `app.rs` | `NotepadRustApp` struct & constructor; document lifecycle (`new_document`, `open_file`, `save_file`, `save_as_file`, `save_all_files`, `close_tab`/`force_close_tab`, `close_all_tabs`); atomic file writes; close/reload confirm state machines; find/replace engine glue (`find_next_from`, `replace_current`, `replace_all`); `format_document`; logic `update()`; global shortcuts; theme application; status messages. |
 | `menu_bar.rs` | Top menu bar (File/Edit/Search/View/Encoding/Language/Settings/Help); clipboard cut/copy/paste via `arboard`; recent-files menu; theme submenu; encoding/language submenus. |
 | `app_toolbars.rs` | Toolbar icon buttons; find/replace bar UI; find-in-files dialog; go-to-line dialog; about dialog; preferences dialog. |
-| `editor_view.rs` | Tab bar rendering; `editor_area` (gutter, visible-line rendering, selection/cursor painting); click/drag/double-click handling; `handle_editor_input` for all editing keystrokes. |
+| `editor_view.rs` | Tab bar rendering (hover tooltip with full path; context menu: Close / Close Others / Close All / Copy Path / Explore Folder, the last two disabled for unsaved docs); `editor_area` (gutter, visible-line rendering, selection/cursor painting); click/drag/double-click handling; `handle_editor_input` for all editing keystrokes. |
 | `sidebar.rs` | Sidebar panel switcher; explorer tree; open-documents list; find-in-files results; outline placeholder. |
 | `status_bar.rs` | Status bar with line/column, selection count, encoding, language, line ending, indent, file size, theme cycler, status message. |
-| `syntax_highlighter.rs` | Per-line tokenizer + token cache; `render_line`; keyword/type tables per language. |
+| `syntax_highlighter.rs` | Per-line tokenizer + nested per-language token cache; `render_line`; keyword/type tables per language (rust, java, c-family, js/ts, python, go, php, css, toml, json, yaml, sql, prolog, …). |
 | `icons.rs` | Decodes embedded PNGs into egui textures at startup. |
 | `main.rs` | Entry point + VC runtime check. |
 | `build.rs` | No-op. |
@@ -556,9 +579,17 @@ and calls `config.save()`.
 
 - **Open**: `std::fs::read` → `EncodingDetector::detect` →
   `Encoding::decode_to_utf8` (lossy UTF-8 fallback) → `Document::from_text`.
-  Deduplication uses the canonicalised lowercase path.
-- **Save**: `Encoding::encode_from_utf8(doc.text())` → `write_file_atomic` →
-  `mark_saved()` + refresh `disk_modified`.
+  Deduplication uses the canonicalised lowercase path via the shared
+  `find_open_document` helper (also used by jump-to-search-result). Note:
+  `std::fs::canonicalize` returns Windows verbatim paths (`\\?\C:\…`); the
+  `display_path` helper in `editor_view.rs` strips that prefix for
+  tooltips/clipboard.
+- **Save**: all four save entry points (`save_file`, `save_as_file`, and both
+  branches of `save_document_by_id`) go through `write_document(id, path,
+  update_identity)`: `Encoding::encode_from_utf8` → `write_file_atomic` →
+  `mark_saved()` + refresh `disk_modified` (+ path/title/language update for
+  save-as). `write_file_atomic` removes the temp file on failure and copies
+  the original permissions onto it (best effort) before the rename.
 - **External changes**: polled every second via `metadata().modified()`.
   Clean documents reload silently (`replace_whole_text`); dirty docs queue a
   prompt.
@@ -583,9 +614,19 @@ and calls `config.save()`.
   the `ScrollArea` closure).
 - `render_line` is called for every visible line; tokenisation is strictly
   **per-line with no cross-line state**, so block comments and unterminated
-  strings are only coloured on the line where they start.
-- Token cache is keyed by `(language, line_text)` with a 20,000-line cap; the
-  cache is cleared entirely when the cap is exceeded.
+  strings are only coloured on the line where they start (known limitation,
+  documented in code).
+- The token cache is nested (`language -> line_text -> tokens`) so lookups
+  borrow `&str` keys and allocate nothing on a hit; a 20,000-entry cap is
+  applied **per language** (one language overflowing no longer discards other
+  languages' entries).
+- Galley layout is memoized inside egui (`Fonts::layout_job`); no app-level
+  galley cache is needed.
+- Comment matching is language-aware: `//` only in languages that use it,
+  `#` in python/yaml/ruby/toml/php, `%` in prolog; a mid-line `#` in Markdown
+  is plain text (line-start ATX headers still highlight).
+- The number lexer handles `0x`/`0b`/`0o` radices, `_` separators, and one
+  fractional part; it stops at non-numeric letters (`123abc` → `123` + `abc`).
 
 ## 5. Where to change what
 
@@ -598,7 +639,7 @@ and calls `config.save()`.
 | Change line-ending handling | `nr-core/src/line_ending.rs` |
 | Add a search option or fix search logic | `nr-search/src/lib.rs` |
 | Add a formatter for a new language | `nr-format/src/lib.rs`, plus implement `Formatter` |
-| Add / remove a theme | `nr-theme/src/builtin_themes.rs` |
+| Add / remove a theme | `crates/nr-theme/assets/themes/*.toml` (embedded via `include_str!` in `builtin_themes.rs`) |
 | Add a new settings field | `nr-config/src/settings.rs` + load/save in `lib.rs` |
 | Add a keyboard shortcut | currently hardcoded in `notepad-rust/src/app.rs` and `editor_view.rs` |
 | Change the main menu | `notepad-rust/src/menu_bar.rs` |
@@ -611,19 +652,22 @@ and calls `config.save()`.
 
 ## 6. Known limitations
 
-A living list of bugs, correctness concerns, and optimisation opportunities is
-kept in **`code-suggestions.md`**. High-impact items include:
+All 55 findings from the 2026 review pass in **`code-suggestions.md`** are
+resolved. What remains (see **`next-steps.md`** for the full continuation
+notes and the manual-verification checklist):
 
-- Preferences dialog re-clones settings every frame, so slider/checkbox changes
-  cannot be committed. **(Fixed: persistent editing copy.)**
-- Theme changes are not persisted. **(Fixed: `set_theme` persists `config.settings.theme.name`.)**
-- Several advertised menu shortcuts (Ctrl+Shift+L, zoom) are not implemented.
-- `word_wrap` and `show_minimap` toggles exist but are ignored by the editor.
-- Find-in-files ignores the case-sensitivity toggle.
-- Whole-document `String` clones on every find keystroke and selection-char-count
-  scans over the selection every frame.
-- `nr-core` cursor movement can place the cursor on non-UTF-8-char boundaries in
-  some vertical / line-move operations.
+- **Per-line syntax highlighter** — block comments and unterminated strings
+  are only coloured on the line where they start; adding cross-line state is a
+  new architecture, not a patch.
+- **`byte_offset_to_line_col` is O(offset)** per `find_next` call, and the
+  case-insensitive backward literal search scans forward from 0 — bounded,
+  user-paced costs, not per-frame hot paths.
+- **`show_minimap` toggle exists but is ignored** by the editor.
+- **Editor-internal keys are hardcoded** in
+  `editor_view.rs::handle_editor_input`; `keybindings.toml` only remaps the
+  global actions dispatched via `app_actions.rs`.
+- **Find-in-files runs on the UI thread** (results capped at 1000 matches);
+  large-project searches can still block briefly.
 
 Always read `code-suggestions.md` before starting a non-trivial change; it
 contains exact file/line references and suggested fixes.

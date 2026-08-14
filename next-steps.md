@@ -1,17 +1,21 @@
 # NotepadRust — Next Steps
 
-> Status snapshot after the code-review fix pass (branch `master`, last commit
-> `c7a55dc`). **All 55 items in `code-suggestions.md` are resolved** — there is
-> no pending fix work. This file records what remains open by design, what
-> needs manual verification, and optional follow-up ideas discovered along the
-> way.
+> Status snapshot after the code-review fix pass plus the tab-UX feature work
+> (branch `master`). **All 55 items in `code-suggestions.md` are resolved** —
+> there is no pending fix work. This file records what remains open by design,
+> what needs manual verification, and optional follow-up ideas discovered along
+> the way.
 
 ## Current state
 
-- Full workspace test run green: **127 tests, 0 failures**
-  (nr-core 57, nr-format 21, nr-search 17, nr-config 10, nr-theme 5, GUI 17).
+- Full workspace test run green (nr-core 57, nr-format 21, nr-search 17,
+  nr-config 10, nr-theme 5, GUI 19).
 - `code-suggestions.md` quick stats: 53 FIXED, 1 PARTIALLY FIXED (#19),
   1 KNOWN LIMITATION (#48), 0 STILL PENDING.
+- Features added after the fix pass: tab hover tooltip with the full file
+  path, tab context-menu **Copy Path** / **Explore Folder** (disabled for
+  unsaved docs), `display_path` helper stripping the Windows `\\?\` verbatim
+  prefix, and PHP/TOML/CSS syntax-highlighting tables.
 
 ## Open by design (not bugs, deliberate non-fixes)
 
@@ -37,6 +41,10 @@
 - **#45 folder filter debounce** — type quickly in the sidebar filter on a
   large folder: UI should stay responsive, results appear ~200 ms after
   typing stops.
+- **Tab tooltip / Copy Path / Explore Folder** — hover a tab: tooltip shows
+  the plain full path (`C:\...`, no `\\?\` prefix). Right-click a tab: Copy
+  Path puts the full path on the clipboard, Explore Folder opens File
+  Explorer at the file's folder. Both greyed out on an untitled tab.
 
 ## Optional follow-up ideas (found during the pass, intentionally not done)
 
