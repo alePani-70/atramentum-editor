@@ -1865,14 +1865,14 @@ mod tests {
 
         // Changing the theme through the helper should update both the manager
         // and the settings that will be saved to disk.
-        apply_theme_change(&mut theme_manager, &mut settings, "Monokai");
-        assert_eq!(theme_manager.active_theme().name, "Monokai");
-        assert_eq!(settings.theme.name, "Monokai");
+        apply_theme_change(&mut theme_manager, &mut settings, "Pastel");
+        assert_eq!(theme_manager.active_theme().name, "Pastel");
+        assert_eq!(settings.theme.name, "Pastel");
 
         // Invalid theme names leave both unchanged.
         apply_theme_change(&mut theme_manager, &mut settings, "DefinitelyMissing");
-        assert_eq!(theme_manager.active_theme().name, "Monokai");
-        assert_eq!(settings.theme.name, "Monokai");
+        assert_eq!(theme_manager.active_theme().name, "Pastel");
+        assert_eq!(settings.theme.name, "Pastel");
 
         // The initial theme can be restored.
         apply_theme_change(&mut theme_manager, &mut settings, &initial);

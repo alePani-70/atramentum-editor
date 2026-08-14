@@ -6,7 +6,7 @@ use serde::{Deserialize, Serialize};
 #[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
 #[serde(default)]
 pub struct Theme {
-    /// Theme name (e.g., "Dark+", "Monokai")
+    /// Theme name (e.g., "Dark+", "Pastel")
     pub name: String,
     /// Theme author
     pub author: String,

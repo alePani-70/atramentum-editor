@@ -42,9 +42,10 @@ Settings → Preferences):
 - **Forest** — earthy moss greens, bark browns, sand and stone grey
 - **Dark+** — Visual Studio Code inspired dark theme
 - **Light+** — warm cream light theme
-- **Monokai** — the classic vibrant dark theme
+- **Pastel** — soft pastel light theme with a light pink background,
+  dark text and light blue / pastel green accents
 - **Solarized Dark** / **Solarized Light** — Ethan Schoonover's precision palettes
-- **One Dark Pro** — Atom's iconic dark theme
+- **Light Classic** — light grey classic Visual Studio palette
 - **GitHub Dark** — GitHub's near-black blue-tinted dark theme
 - **Catppuccin Mocha** — soft pastel-on-mocha dark theme
 - **Pastel Dreams** — gentle pastel light theme

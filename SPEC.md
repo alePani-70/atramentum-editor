@@ -369,8 +369,8 @@ pub struct Theme {
 - `set_active(name)` switches theme.
 - `list_themes()` returns sorted names.
 
-Built-in themes: `Dark+`, `Light+`, `Monokai`, `Pastel Dreams`,
-`Solarized Dark`, `Solarized Light`, `One Dark Pro`, `Warm Modern`,
+Built-in themes: `Dark+`, `Light+`, `Pastel`, `Pastel Dreams`,
+`Solarized Dark`, `Solarized Light`, `Light Classic`, `Warm Modern`,
 `GitHub Dark`, `Catppuccin Mocha`, `Deep Sea`, `Inferno`, `Forest`.
 
 Colour accessors (`Theme`):

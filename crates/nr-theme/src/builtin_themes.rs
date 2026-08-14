@@ -18,11 +18,11 @@ pub fn all_builtin_themes() -> Vec<Theme> {
     vec![
         builtin_theme!("../assets/themes/dark_plus.toml"),
         builtin_theme!("../assets/themes/light_plus.toml"),
-        builtin_theme!("../assets/themes/monokai.toml"),
+        builtin_theme!("../assets/themes/pastel.toml"),
         builtin_theme!("../assets/themes/pastel_dreams.toml"),
         builtin_theme!("../assets/themes/solarized_dark.toml"),
         builtin_theme!("../assets/themes/solarized_light.toml"),
-        builtin_theme!("../assets/themes/one_dark_pro.toml"),
+        builtin_theme!("../assets/themes/light_classic.toml"),
         builtin_theme!("../assets/themes/warm_modern.toml"),
         builtin_theme!("../assets/themes/github_dark.toml"),
         builtin_theme!("../assets/themes/catppuccin_mocha.toml"),
