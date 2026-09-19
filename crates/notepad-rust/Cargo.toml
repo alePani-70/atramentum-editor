@@ -52,4 +52,5 @@ walkdir = "2.4"
 winapi = { version = "0.3", features = ["winuser", "windef", "libloaderapi"] }
 
 [build-dependencies]
-# (empty — static_vcruntime removed; VCRuntime is now dynamically linked)
+# Embed the application icon into the Windows executable.
+winres = "0.1"

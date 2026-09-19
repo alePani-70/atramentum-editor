@@ -91,10 +91,15 @@ fn main() -> eframe::Result<()> {
     let config = nr_config::ConfigManager::new();
     let window = &config.session.window;
 
+    // Load the application icon for the window title bar and taskbar.
+    let icon = eframe::icon_data::from_png_bytes(include_bytes!("../assets/app_icon.png"))
+        .expect("embedded app icon should be a valid PNG");
+
     let mut viewport = egui::ViewportBuilder::default()
         .with_inner_size([window.width, window.height])
         .with_min_inner_size([400.0, 300.0])
-        .with_drag_and_drop(true);
+        .with_drag_and_drop(true)
+        .with_icon(icon);
     if window.maximized {
         viewport = viewport.with_maximized(true);
     } else {
