@@ -115,10 +115,6 @@ pub struct EditorColors {
     pub match_bracket_bg: String,
     /// Current word highlight (same word occurrences)
     pub highlight_word_bg: String,
-    /// Minimap background
-    pub minimap_bg: String,
-    /// Minimap viewport indicator
-    pub minimap_viewport: String,
 }
 
 /// Colors for syntax highlighting tokens

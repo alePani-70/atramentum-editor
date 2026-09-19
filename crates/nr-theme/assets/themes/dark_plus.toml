@@ -46,8 +46,6 @@ current_line_bg = "#2d2d2d"
 selection_bg = "#264f78"
 match_bracket_bg = "#51504f"
 highlight_word_bg = "#575757"
-minimap_bg = "#1e1e1e"
-minimap_viewport = "#264f78"
 
 [syntax]
 comment = "#6a9955"
