@@ -8,7 +8,10 @@
 //!
 //! Built-in formatters are registered via [`FormatRegistry::with_builtins`].
 
+pub mod css;
+pub mod go;
 pub mod json;
+pub mod toml;
 pub mod xml;
 
 use thiserror::Error;
@@ -24,7 +27,10 @@ pub struct FormatSettings {
 
 impl Default for FormatSettings {
     fn default() -> Self {
-        Self { indent_size: 4, use_tabs: false }
+        Self {
+            indent_size: 4,
+            use_tabs: false,
+        }
     }
 }
 
@@ -64,7 +70,9 @@ pub struct FormatRegistry {
 impl FormatRegistry {
     /// Create an empty registry.
     pub fn new() -> Self {
-        Self { formatters: Vec::new() }
+        Self {
+            formatters: Vec::new(),
+        }
     }
 
     /// Create a registry pre-loaded with all built-in formatters.
@@ -72,6 +80,9 @@ impl FormatRegistry {
         let mut reg = Self::new();
         reg.register(Box::new(json::JsonFormatter));
         reg.register(Box::new(xml::XmlFormatter));
+        reg.register(Box::new(toml::TomlFormatter));
+        reg.register(Box::new(css::CssFormatter));
+        reg.register(Box::new(go::GoFormatter));
         reg
     }
 

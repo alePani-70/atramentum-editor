@@ -10,3 +10,4 @@ description = "Pluggable document formatters for NotepadRust"
 serde_json = { version = "1", features = ["preserve_order"] }
 serde.workspace = true
 thiserror.workspace = true
+taplo = { version = "0.13", default-features = false }
