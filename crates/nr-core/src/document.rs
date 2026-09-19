@@ -814,6 +814,18 @@ impl Document {
         (line, col)
     }
 
+    /// Get the primary cursor position as (line, column in UTF-8 bytes).
+    /// Unlike [`cursor_line_col`](Self::cursor_line_col), which returns the
+    /// column in Unicode characters, this returns a byte offset from the start
+    /// of the line, matching the byte-based row geometry (`Row::start_byte` /
+    /// `Row::end_byte`) used by renderers.
+    pub fn cursor_line_byte_col(&self) -> (usize, usize) {
+        let cursor = self.floor_char_boundary(self.primary_selection().cursor());
+        let line = self.rope.byte_to_line(cursor);
+        let line_start_byte = self.rope.line_to_byte(line);
+        (line, cursor - line_start_byte)
+    }
+
     /// Set the primary cursor to a line and column position
     pub fn set_cursor_line_col(&mut self, line: usize, col: usize) {
         let line = line.min(self.line_count.saturating_sub(1));
@@ -1703,6 +1715,15 @@ mod tests {
         let (line, col) = doc.cursor_line_col();
         assert_eq!(line, 0);
         assert_eq!(col, 2); // 'h', 'é'
+    }
+
+    #[test]
+    fn test_cursor_line_byte_col_is_byte_column() {
+        let mut doc = Document::from_text("héllo", None); // é occupies bytes 1-2
+        doc.set_selections(vec![Selection::at(3)]); // after "hé" in bytes
+        let (line, col) = doc.cursor_line_byte_col();
+        assert_eq!(line, 0);
+        assert_eq!(col, 3); // 'h' (1 byte) + 'é' (2 bytes)
     }
 
     #[test]
