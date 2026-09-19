@@ -409,8 +409,9 @@ were removed; serde ignores unknown keys so old config files still load):
 Settings { editor, ui, theme, search, lsp, files }
 EditorSettings { font_family, font_size, tab_size, use_spaces, word_wrap,
                  line_numbers, highlight_current_line }
-UISettings { show_toolbar, show_status_bar, show_sidebar, sidebar_width,
+UISettings { show_toolbar, show_status_bar,
              recent_files_limit, tab_size, tab_close_buttons, tab_multiline }
+# (sidebar visibility and width live in Session, not Settings)
 ThemeSettings { name: String }
 SearchSettings { case_sensitive, whole_word, use_regex, preserve_case }
 LSPSettings { enabled, diagnostics_enabled, auto_complete, hover_enabled,
@@ -515,7 +516,7 @@ applied_theme_name, prefs_theme_backup,
 icons, internal_clipboard,
 status_message, status_timeout,
 show_toolbar, show_status_bar, show_line_numbers,
-word_wrap, show_minimap, highlight_current_line, font_size,
+word_wrap, highlight_current_line, font_size,
 ```
 
 `NotepadRustApp::new`:
@@ -535,7 +536,9 @@ word_wrap, show_minimap, highlight_current_line, font_size,
    - Intercept window close → save-prompt chain.
    - External file polling (1-second throttle + on-focus regain).
    - Decay status message timeout.
-   - Global keyboard shortcuts (Ctrl+N/O/S/W/F/H/G, F3/Shift+F3).
+   - Global keyboard shortcuts are dispatched through the configured
+     `KeyBindings` map (defaults include Ctrl+N/O/S/W/F/H/G, Ctrl+Shift+O/S/F/L,
+     F3/Shift+F3, Ctrl++/Ctrl+-/Ctrl+0, and more; see `keybindings.rs`).
    - Drag-and-drop file handling.
 2. Track window geometry (size, position, maximized) into
    `config.session.window`.
@@ -572,8 +575,8 @@ into `config.settings`, sidebar state, and calls `config.save()`.
 | `status_bar.rs` | Status bar with line/column, selection count, encoding, language, line ending, indent, file size, theme cycler, status message. |
 | `syntax_highlighter.rs` | Per-line tokenizer + nested per-language token cache; `render_line`; keyword/type tables per language (rust, java, c-family, js/ts, python, go, php, css, toml, json, yaml, sql, prolog, …). |
 | `icons.rs` | Decodes embedded PNGs into egui textures at startup. |
-| `main.rs` | Entry point + VC runtime check. |
-| `build.rs` | No-op. |
+| `main.rs` | Entry point + VC runtime check; sets the window/taskbar icon from `assets/app_icon.png`. |
+| `build.rs` | Embeds the Windows executable icon (`assets/app_icon.ico`) using `winres`. |
 
 ### 4.5 Document lifecycle
 
@@ -662,7 +665,7 @@ notes and the manual-verification checklist):
 - **`byte_offset_to_line_col` is O(offset)** per `find_next` call, and the
   case-insensitive backward literal search scans forward from 0 — bounded,
   user-paced costs, not per-frame hot paths.
-- **`show_minimap` toggle exists but is ignored** by the editor.
+- The minimap feature was removed; no minimap setting or View-menu item remains.
 - **Editor-internal keys are hardcoded** in
   `editor_view.rs::handle_editor_input`; `keybindings.toml` only remaps the
   global actions dispatched via `app_actions.rs`.

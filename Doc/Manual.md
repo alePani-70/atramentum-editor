@@ -241,9 +241,11 @@ Open the Go To dialog with **Ctrl+G**, type a line number, and press Enter.
 | Sidebar | Ctrl+Shift+L |
 | Toolbar | — |
 | Status Bar | — |
-| Minimap | Thumbnail overview on the right edge |
 | Word Wrap | Wraps long lines within the viewport |
 | Line Numbers | Gutter on the left of the editor |
+
+Word Wrap and Line Numbers do not have default keyboard shortcuts; toggle them
+from the View menu or from **Settings → Preferences**.
 
 All toggles are checkboxes — click once to enable, again to disable.
 
@@ -318,12 +320,17 @@ modified, and the next save writes the file in the newly selected encoding.
 
 ## 10. Sidebar and file explorer
 
-Toggle the sidebar with **Ctrl+Shift+L** or View → Sidebar.
+The sidebar is hidden by default. It appears automatically as soon as a folder
+is opened, and it is hidden again when the folder is closed.
+
+Toggle the sidebar at any time with **Ctrl+Shift+L** or View → Sidebar. This
+lets you force the sidebar on or off regardless of whether a folder is open.
 
 ### Explorer panel
 
 Open a folder with **Ctrl+Shift+O** or File → Open Folder.  The folder tree
-appears in the Explorer panel.  Click a directory to expand it; click a file to
+appears in the Explorer panel.  Close the workspace with File → Close Folder;
+this also hides the sidebar.  Click a directory to expand it; click a file to
 open it in a new tab.
 
 ### Search panel
@@ -346,7 +353,6 @@ Open the preferences dialog with **Settings → Preferences**.
 | Use spaces | Insert spaces instead of a tab character |
 | Word wrap | Wrap long lines (also in View menu) |
 | Line numbers | Show / hide the line number gutter |
-| Minimap | Show / hide the document overview |
 | Highlight current line | Tint the line the cursor is on |
 | Theme | Active colour theme |
 
@@ -371,6 +377,7 @@ are stored.  You can edit theme files and configuration TOML files directly.
 | Save | Ctrl+S |
 | Save As | Ctrl+Shift+S |
 | Close tab | Ctrl+W |
+| Close Folder | — |
 | Exit | Alt+F4 |
 
 ### Edit
@@ -399,6 +406,7 @@ are stored.  You can edit theme files and configuration TOML files directly.
 | Replace | Ctrl+H |
 | Find Next | F3 |
 | Find Previous | Shift+F3 |
+| Find in Files | Ctrl+Shift+F |
 | Go To Line | Ctrl+G |
 
 ### View

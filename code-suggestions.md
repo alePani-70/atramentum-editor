@@ -845,13 +845,6 @@ View menu entirely.
 
 # Summary of highest-priority pending fixes
 
-1. Make the tab-strip "Close All" context menu use `close_all_tabs()` so it prompts for unsaved changes.
-2. Enable `preserve_order` on `serde_json` or rewrite the JSON formatter.
-3. Snap session-restore cursors to char boundaries.
-4. Fix `whole_word` in regex search mode.
-5. Make find-in-files respect the case-sensitivity toggle.
-6. Persist `show_toolbar`, `show_status_bar`, `show_line_numbers`, and `highlight_current_line` across restarts.
-7. Add a `find_open_document(&path)` helper used consistently (case-insensitive path comparison).
-8. Normalize the language menu "C++" entry to `"cpp"`.
-9. Fix Go To Line dialog UX (focus, Enter to confirm, clear input).
-10. Make encoding changes mark the document modified.
+All previously tracked actionable items have been resolved. The remaining work
+is captured in the **Known limitations** section of `SPEC.md` and any new items
+in `next-steps.md`.

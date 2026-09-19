@@ -1,7 +1,7 @@
 # NotepadRust
 
 A fast, native text editor for Windows built with Rust.  No installation required — just run
-the executable.
+the executable.  The only runtime dependency is the Visual C++ Redistributable.
 
 ## Running
 
@@ -18,16 +18,16 @@ NotepadRust**.
 ## System requirements
 
 - Windows 10 or later (64-bit)
-- No runtime or framework installation needed
+- The Visual C++ Redistributable is required (the app warns on startup if it's missing)
 
 ## Feature highlights
 
 - **Multi-document tabs** with unsaved-change indicators
 - **Syntax highlighting** for Rust, Python, JavaScript/TypeScript, Go, Java, C/C++, C#, PHP,
-  JSON, YAML, XML, HTML, SQL, and Markdown
+  CSS, TOML, JSON, YAML, XML, HTML, SQL, and Markdown
 - **Find and replace** with optional regex support
 - **Format document** — pretty-print JSON, XML, and HTML with one keystroke (`Alt+Shift+F`)
-- **Multiple colour themes** — choose from ten built-in themes or add your own
+- **Multiple colour themes** — choose from 13 built-in themes or add your own
 - **File explorer sidebar** and cross-file search
 - **Multiple encoding support** — UTF-8, UTF-16, Windows-1252, and more
 - **Session restore** — reopens the files you had open last time

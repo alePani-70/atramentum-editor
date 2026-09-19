@@ -14,10 +14,7 @@ On a typical Windows install this expands to:
 C:\Users\<you>\AppData\Roaming\NotepadRust\themes\my-theme.toml
 ```
 
-> **Note:** The theme manager API (`ThemeManager::load_from_file`) is implemented in `nr-theme`,
-> but `app.rs` does not yet scan this directory automatically at startup. To wire in a custom
-> theme today, call `theme_manager.load_from_file(path)` in `App::new` after the manager is
-> created, before `set_active` is called.
+Custom themes are loaded automatically from `%APPDATA%\NotepadRust\themes\` at startup.
 
 ## Switching themes
 
@@ -107,6 +104,7 @@ cursor            = "#aeafad"
 whitespace        = "#3e3e3e"
 indent_guide      = "#404040"
 indent_guide_active = "#707070"
+# The following keys are accepted for compatibility but are not currently used:
 bookmark_bg       = "#ffcc00"
 fold_indicator    = "#c5c5c5"
 
@@ -124,10 +122,8 @@ gutter_bg        = "#1e1e1e"
 gutter_fg        = "#6e7681"   # line numbers
 current_line_bg  = "#2d2d2d"
 selection_bg     = "#264f78"
-match_bracket_bg = "#51504f"
-highlight_word_bg = "#575757"  # other occurrences of the word under the cursor
-minimap_bg       = "#1e1e1e"
-minimap_viewport = "#264f78"
+match_bracket_bg = "#51504f"  # currently unused
+highlight_word_bg = "#575757"   # currently unused
 
 [syntax]
 # Comments
