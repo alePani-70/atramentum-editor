@@ -174,7 +174,10 @@ mod tests {
         }
         assert!(matches!(parse_cli_args(&args(&["--help"])), CliArgs::Help));
         assert!(matches!(parse_cli_args(&args(&["-h"])), CliArgs::Help));
-        assert!(matches!(parse_cli_args(&args(&["--version"])), CliArgs::Version));
+        assert!(matches!(
+            parse_cli_args(&args(&["--version"])),
+            CliArgs::Version
+        ));
         assert!(matches!(parse_cli_args(&args(&["-V"])), CliArgs::Version));
     }
 

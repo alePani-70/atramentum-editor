@@ -95,8 +95,9 @@ pub struct Document {
 /// Returns `None` when the path has no extension; unknown extensions map to
 /// the lowercased extension itself (same behaviour as `Document::from_text`).
 pub fn detect_language_id(path: &std::path::Path) -> Option<String> {
-    path.extension().and_then(|ext| ext.to_str()).map(|ext| {
-        match ext.to_lowercase().as_str() {
+    path.extension()
+        .and_then(|ext| ext.to_str())
+        .map(|ext| match ext.to_lowercase().as_str() {
             "rs" => "rust".to_string(),
             "java" => "java".to_string(),
             "cs" => "c_sharp".to_string(),
@@ -117,8 +118,7 @@ pub fn detect_language_id(path: &std::path::Path) -> Option<String> {
             "php" => "php".to_string(),
             "rb" => "ruby".to_string(),
             _ => ext.to_lowercase(),
-        }
-    })
+        })
 }
 
 impl Document {
@@ -523,13 +523,8 @@ impl Document {
             return;
         }
         let prefix = match self.language_id.as_deref() {
-            Some("python")
-            | Some("yaml")
-            | Some("toml")
-            | Some("sh")
-            | Some("bash")
-            | Some("ini")
-            | Some("conf") => "# ",
+            Some("python") | Some("yaml") | Some("toml") | Some("sh") | Some("bash")
+            | Some("ini") | Some("conf") => "# ",
             Some("html") | Some("xml") | Some("svg") => "<!-- ",
             Some("lua") | Some("sql") => "-- ",
             _ => "// ",
@@ -1066,7 +1061,8 @@ impl Document {
         // Try to maintain the same visual column, clamped to the display length
         // (excluding line-ending bytes so the cursor never lands on \n or \r).
         let line_start = self.rope.line_to_byte(new_line);
-        let display_len = self.line(new_line)
+        let display_len = self
+            .line(new_line)
             .trim_end_matches('\n')
             .trim_end_matches('\r')
             .len();
@@ -1086,7 +1082,8 @@ impl Document {
         let line_start = self.rope.line_to_byte(line);
         // Strip both \n and \r so the cursor sits after the last visible character
         // on CRLF lines (not on the \r).
-        let display_len = self.line(line)
+        let display_len = self
+            .line(line)
             .trim_end_matches('\n')
             .trim_end_matches('\r')
             .len();
@@ -1277,7 +1274,11 @@ mod tests {
         // Whole range, mid range (multi-byte), empty range, clamped range.
         for (start, end) in [(0, len), (1, 8), (4, 4), (len - 2, len + 100)] {
             let expected = doc.slice(start, end).chars().count();
-            assert_eq!(doc.slice_char_count(start, end), expected, "({start}, {end})");
+            assert_eq!(
+                doc.slice_char_count(start, end),
+                expected,
+                "({start}, {end})"
+            );
         }
     }
 
@@ -1693,7 +1694,7 @@ mod tests {
     #[test]
     fn test_slice_floors_non_boundary_offsets() {
         let doc = Document::from_text("héllo", None); // é occupies bytes 1-2
-        // Byte 2 is inside "é"; slice must floor both ends and return "é".
+                                                      // Byte 2 is inside "é"; slice must floor both ends and return "é".
         assert_eq!(doc.slice(1, 3), "é");
         // End before start is clamped to an empty range.
         assert_eq!(doc.slice(2, 1), "");

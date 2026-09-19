@@ -290,7 +290,8 @@ impl NotepadRustApp {
                     // compares against focus at the *start* of the frame, so it still
                     // correctly reports "yes, the find field just lost focus this
                     // frame" regardless of which widget's own Tab-handling ran first.
-                    let tab_pressed = ui.input(|i| i.key_pressed(egui::Key::Tab) && !i.modifiers.shift);
+                    let tab_pressed =
+                        ui.input(|i| i.key_pressed(egui::Key::Tab) && !i.modifiers.shift);
                     if tab_pressed && find_response.lost_focus() {
                         replace_response.request_focus();
                     }

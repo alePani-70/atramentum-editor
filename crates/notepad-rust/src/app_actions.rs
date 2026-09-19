@@ -106,8 +106,11 @@ impl NotepadRustApp {
             Action::ToggleStatusBar => self.show_status_bar = !self.show_status_bar,
             Action::ToggleWordWrap => {
                 self.word_wrap = !self.word_wrap;
-                self.config.settings.editor.word_wrap =
-                    if self.word_wrap { "word".to_string() } else { "off".to_string() };
+                self.config.settings.editor.word_wrap = if self.word_wrap {
+                    "word".to_string()
+                } else {
+                    "off".to_string()
+                };
                 self.config.save();
             }
             Action::ToggleLineNumbers => self.show_line_numbers = !self.show_line_numbers,

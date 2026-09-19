@@ -215,7 +215,11 @@ pub struct NotepadRustApp {
 }
 
 /// Apply a theme change to a theme manager and persist the name in settings.
-fn apply_theme_change(theme_manager: &mut ThemeManager, settings: &mut nr_config::Settings, name: &str) {
+fn apply_theme_change(
+    theme_manager: &mut ThemeManager,
+    settings: &mut nr_config::Settings,
+    name: &str,
+) {
     if theme_manager.set_active(name).is_ok() {
         settings.theme.name = name.to_string();
     }
@@ -360,8 +364,8 @@ impl NotepadRustApp {
                         if !doc_state.language_id.is_empty() {
                             doc.language_id = Some(doc_state.language_id.clone());
                         }
-                        let cursor_pos = doc
-                            .floor_char_boundary(doc_state.cursor_position.min(doc.len()));
+                        let cursor_pos =
+                            doc.floor_char_boundary(doc_state.cursor_position.min(doc.len()));
                         doc.set_selections(vec![nr_core::Selection::at(cursor_pos)]);
                     }
                     restored_ids.push(id);
@@ -578,7 +582,9 @@ impl NotepadRustApp {
     /// Rebuild the folder filter cache for the current query using a filesystem walk
     pub fn rebuild_folder_filter_cache(&mut self) {
         self.folder_filter_cache.clear();
-        let Some(ref root) = self.opened_folder else { return };
+        let Some(ref root) = self.opened_folder else {
+            return;
+        };
         let query = self.folder_filter_query.to_lowercase();
         if query.is_empty() {
             return;
@@ -734,7 +740,8 @@ impl NotepadRustApp {
             return;
         };
         // Canonicalize so the comparison matches open_file_path's stored paths.
-        let path = std::fs::canonicalize(&result.file_path).unwrap_or_else(|_| result.file_path.clone());
+        let path =
+            std::fs::canonicalize(&result.file_path).unwrap_or_else(|_| result.file_path.clone());
         let line = result.line;
         let column = result.column;
 
@@ -787,7 +794,9 @@ impl NotepadRustApp {
     /// Save the active document
     pub fn save_file(&mut self) {
         let Some(id) = self.active_doc else { return };
-        let Some(doc) = self.documents.get(&id) else { return };
+        let Some(doc) = self.documents.get(&id) else {
+            return;
+        };
         let Some(path) = doc.path.clone() else {
             // No path yet — fall through to Save As.
             self.save_as_file();
@@ -1222,7 +1231,8 @@ impl NotepadRustApp {
     /// document changed since the last search (keyed by revision).
     fn search_text(&mut self, id: DocumentId) -> Option<&str> {
         let rev = self.documents.get(&id)?.revision();
-        let fresh = matches!(&self.find_text_cache, Some((cid, crev, _)) if *cid == id && *crev == rev);
+        let fresh =
+            matches!(&self.find_text_cache, Some((cid, crev, _)) if *cid == id && *crev == rev);
         if !fresh {
             let text = self.documents.get(&id)?.text();
             self.find_text_cache = Some((id, rev, text));
@@ -1245,7 +1255,9 @@ impl NotepadRustApp {
             ..Default::default()
         };
         let result = {
-            let Some(text) = self.search_text(id) else { return };
+            let Some(text) = self.search_text(id) else {
+                return;
+            };
             // SearchEngine::find_next wraps around internally (wrap defaults to true).
             nr_search::SearchEngine::find_next(text, &query, from, options)
                 .ok()
@@ -1297,7 +1309,9 @@ impl NotepadRustApp {
             ..Default::default()
         };
         let result = {
-            let Some(text) = self.search_text(id) else { return };
+            let Some(text) = self.search_text(id) else {
+                return;
+            };
             // SearchEngine::find_next wraps around internally (wrap defaults to true).
             nr_search::SearchEngine::find_next(text, &query, from, options)
                 .ok()
@@ -1348,7 +1362,9 @@ impl NotepadRustApp {
             ..Default::default()
         };
         let (new_text, count) = {
-            let Some(text) = self.search_text(id) else { return };
+            let Some(text) = self.search_text(id) else {
+                return;
+            };
             let results = match nr_search::SearchEngine::find_all(text, &query, options) {
                 Ok(r) if !r.is_empty() => r,
                 _ => return,
@@ -1366,7 +1382,11 @@ impl NotepadRustApp {
         if let Some(doc) = self.documents.get_mut(&id) {
             doc.replace_whole_text(new_text);
         }
-        self.set_status(&format!("Replaced {} occurrence{}", count, if count == 1 { "" } else { "s" }));
+        self.set_status(&format!(
+            "Replaced {} occurrence{}",
+            count,
+            if count == 1 { "" } else { "s" }
+        ));
     }
 
     /// Format the active document using the registered formatter for its language.
@@ -1551,9 +1571,7 @@ impl NotepadRustApp {
         let focused = ctx.input(|i| i.focused);
         let focus_regained = focused && !self.window_had_focus;
         self.window_had_focus = focused;
-        if focus_regained
-            || self.last_file_check.elapsed() >= std::time::Duration::from_secs(1)
-        {
+        if focus_regained || self.last_file_check.elapsed() >= std::time::Duration::from_secs(1) {
             self.last_file_check = std::time::Instant::now();
             self.check_external_file_changes();
         }
@@ -1939,10 +1957,8 @@ mod tests {
 
     #[test]
     fn write_file_atomic_writes_and_cleans_up() {
-        let dir = std::env::temp_dir().join(format!(
-            "notepad-rust-atomic-test-{}",
-            std::process::id()
-        ));
+        let dir =
+            std::env::temp_dir().join(format!("notepad-rust-atomic-test-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
 
         // Success: content written, no temp file left behind.
@@ -2009,10 +2025,8 @@ mod tests {
     #[test]
     fn user_themes_are_loaded_from_config_themes_dir() {
         // Unique temp dir per test run.
-        let dir = std::env::temp_dir().join(format!(
-            "notepad-rust-theme-test-{}",
-            std::process::id()
-        ));
+        let dir =
+            std::env::temp_dir().join(format!("notepad-rust-theme-test-{}", std::process::id()));
         let themes_dir = dir.join("themes");
         std::fs::create_dir_all(&themes_dir).unwrap();
         std::fs::write(themes_dir.join("custom.toml"), "name = \"My Custom\"\n").unwrap();

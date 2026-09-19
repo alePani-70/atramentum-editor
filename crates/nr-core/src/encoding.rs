@@ -131,7 +131,7 @@ impl Encoding {
                         .iter()
                         .map(|&b| {
                             match b {
-                                0x80 => '\u{20AC}', // Euro
+                                0x80 => '\u{20AC}',                             // Euro
                                 0x82 => '\u{201A}', // Single low-9 quotation
                                 0x83 => '\u{0192}', // Latin small f with hook
                                 0x84 => '\u{201E}', // Double low-9 quotation
@@ -327,7 +327,6 @@ impl EncodingDetector {
     }
 }
 
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -398,8 +397,14 @@ mod tests {
             EncodingDetector::detect(&[0x00, 0x00, 0xFE, 0xFF]),
             Encoding::Utf32Be
         );
-        assert_eq!(EncodingDetector::detect(&[0xFF, 0xFE, b'a', 0]), Encoding::Utf16Le);
-        assert_eq!(EncodingDetector::detect(&[0xFE, 0xFF, 0, b'a']), Encoding::Utf16Be);
+        assert_eq!(
+            EncodingDetector::detect(&[0xFF, 0xFE, b'a', 0]),
+            Encoding::Utf16Le
+        );
+        assert_eq!(
+            EncodingDetector::detect(&[0xFE, 0xFF, 0, b'a']),
+            Encoding::Utf16Be
+        );
         assert_eq!(EncodingDetector::detect(b"plain ascii"), Encoding::Utf8);
     }
 
@@ -412,34 +417,38 @@ mod tests {
     }
 }
 
-    #[test]
-    fn test_utf32le_roundtrip_without_initial_bom() {
-        // Saving UTF-32 LE must produce a BOM so the file can be reopened.
-        let text = "ab";
-        let encoded = Encoding::Utf32Le.encode_from_utf8(text);
-        assert!(encoded.starts_with(&[0xFF, 0xFE, 0x00, 0x00]));
-        assert_eq!(Encoding::Utf32Le.decode_to_utf8(&encoded).unwrap(), text);
-    }
+#[test]
+fn test_utf32le_roundtrip_without_initial_bom() {
+    // Saving UTF-32 LE must produce a BOM so the file can be reopened.
+    let text = "ab";
+    let encoded = Encoding::Utf32Le.encode_from_utf8(text);
+    assert!(encoded.starts_with(&[0xFF, 0xFE, 0x00, 0x00]));
+    assert_eq!(Encoding::Utf32Le.decode_to_utf8(&encoded).unwrap(), text);
+}
 
-    #[test]
-    fn test_utf32be_roundtrip_without_initial_bom() {
-        let text = "ab";
-        let encoded = Encoding::Utf32Be.encode_from_utf8(text);
-        assert!(encoded.starts_with(&[0x00, 0x00, 0xFE, 0xFF]));
-        assert_eq!(Encoding::Utf32Be.decode_to_utf8(&encoded).unwrap(), text);
-    }
+#[test]
+fn test_utf32be_roundtrip_without_initial_bom() {
+    let text = "ab";
+    let encoded = Encoding::Utf32Be.encode_from_utf8(text);
+    assert!(encoded.starts_with(&[0x00, 0x00, 0xFE, 0xFF]));
+    assert_eq!(Encoding::Utf32Be.decode_to_utf8(&encoded).unwrap(), text);
+}
 
-    #[test]
-    fn test_utf32_decode_invalid_scalar_returns_none() {
-        // 0xD800 is a surrogate and not a valid Unicode scalar.
-        let bytes = [0x00, 0xD8, 0x00, 0x00]; // LE
-        assert!(Encoding::Utf32Le.decode_to_utf8(&bytes).is_none());
-    }
+#[test]
+fn test_utf32_decode_invalid_scalar_returns_none() {
+    // 0xD800 is a surrogate and not a valid Unicode scalar.
+    let bytes = [0x00, 0xD8, 0x00, 0x00]; // LE
+    assert!(Encoding::Utf32Le.decode_to_utf8(&bytes).is_none());
+}
 
-    #[test]
-    fn test_windows1252_undefined_bytes_use_replacement() {
-        for &b in &[0x81u8, 0x8D, 0x8F, 0x90, 0x9D] {
-            let decoded = Encoding::Windows1252.decode_to_utf8(&[b]).unwrap();
-            assert_eq!(decoded, "\u{FFFD}", "byte 0x{:02X} should be replacement", b);
-        }
+#[test]
+fn test_windows1252_undefined_bytes_use_replacement() {
+    for &b in &[0x81u8, 0x8D, 0x8F, 0x90, 0x9D] {
+        let decoded = Encoding::Windows1252.decode_to_utf8(&[b]).unwrap();
+        assert_eq!(
+            decoded, "\u{FFFD}",
+            "byte 0x{:02X} should be replacement",
+            b
+        );
     }
+}

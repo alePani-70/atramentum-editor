@@ -208,7 +208,10 @@ mod tests {
         // Overwrite existing file
         write_atomic(&path, "a = 2\n").unwrap();
         assert_eq!(std::fs::read_to_string(&path).unwrap(), "a = 2\n");
-        assert!(!dir.join("test.tmp").exists(), "temp file must be renamed away");
+        assert!(
+            !dir.join("test.tmp").exists(),
+            "temp file must be renamed away"
+        );
         std::fs::remove_dir_all(&dir).ok();
     }
 }

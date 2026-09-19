@@ -19,8 +19,8 @@ impl Formatter for JsonFormatter {
     }
 
     fn format(&self, text: &str, settings: &FormatSettings) -> Result<String, FormatError> {
-        let value: serde_json::Value = serde_json::from_str(text)
-            .map_err(|e| FormatError::ParseError(e.to_string()))?;
+        let value: serde_json::Value =
+            serde_json::from_str(text).map_err(|e| FormatError::ParseError(e.to_string()))?;
 
         let indent_bytes: Vec<u8> = if settings.use_tabs {
             vec![b'\t']
@@ -47,7 +47,10 @@ mod tests {
     use super::*;
 
     fn settings() -> FormatSettings {
-        FormatSettings { indent_size: 2, use_tabs: false }
+        FormatSettings {
+            indent_size: 2,
+            use_tabs: false,
+        }
     }
 
     #[test]

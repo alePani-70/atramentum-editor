@@ -19,16 +19,15 @@ use crate::{FormatError, FormatSettings, Formatter};
 
 // HTML elements that must not have children and therefore must not increase depth.
 const HTML_VOID: &[&str] = &[
-    "area", "base", "br", "col", "embed", "hr", "img", "input", "link", "meta", "param",
-    "source", "track", "wbr",
+    "area", "base", "br", "col", "embed", "hr", "img", "input", "link", "meta", "param", "source",
+    "track", "wbr",
 ];
 
 // HTML inline (phrasing) elements. Mixed content made only of text and these
 // elements is kept on one line instead of being split apart.
 const HTML_INLINE: &[&str] = &[
-    "a", "abbr", "b", "bdi", "bdo", "cite", "code", "data", "dfn", "em", "i", "kbd", "mark",
-    "q", "rp", "rt", "ruby", "s", "samp", "small", "span", "strong", "sub", "sup", "time", "u",
-    "var",
+    "a", "abbr", "b", "bdi", "bdo", "cite", "code", "data", "dfn", "em", "i", "kbd", "mark", "q",
+    "rp", "rt", "ruby", "s", "samp", "small", "span", "strong", "sub", "sup", "time", "u", "var",
 ];
 
 /// Maximum rendered length for a mixed-content element to stay on one line.
@@ -98,7 +97,10 @@ fn tokenise(src: &str) -> Result<Vec<Token<'_>>, FormatError> {
 
     // Return the first position of `needle` starting from `start`.
     let find = |start: usize, needle: &[u8]| -> Option<usize> {
-        b[start..].windows(needle.len()).position(|w| w == needle).map(|p| p + start)
+        b[start..]
+            .windows(needle.len())
+            .position(|w| w == needle)
+            .map(|p| p + start)
     };
 
     // ASCII-case-insensitive variant of `find` (for `</script` style lookups).
@@ -178,8 +180,9 @@ fn tokenise(src: &str) -> Result<Vec<Token<'_>>, FormatError> {
             b'?' => {
                 // Processing instruction <?...?>
                 i += 1;
-                let end = find(i, b"?>")
-                    .ok_or_else(|| FormatError::ParseError("unclosed processing instruction".into()))?;
+                let end = find(i, b"?>").ok_or_else(|| {
+                    FormatError::ParseError("unclosed processing instruction".into())
+                })?;
                 i = end + 2;
                 tokens.push(Token::ProcInstr(&src[tag_start..i]));
             }
@@ -193,7 +196,7 @@ fn tokenise(src: &str) -> Result<Vec<Token<'_>>, FormatError> {
                     return Err(FormatError::ParseError("unclosed tag".into()));
                 }
                 i += 1; // consume '>'
-                // Extract just the tag name (between </ and >)
+                        // Extract just the tag name (between </ and >)
                 let inner = src[tag_start + 2..i - 1].trim();
                 tokens.push(Token::Close(inner));
             }
@@ -230,7 +233,7 @@ fn tokenise(src: &str) -> Result<Vec<Token<'_>>, FormatError> {
                 i += 1; // consume '>'
 
                 let raw = &src[tag_start..i]; // full `<...>` text
-                // Tag name: first word after `<`
+                                              // Tag name: first word after `<`
                 let name_src = &src[tag_start + 1..i - 1];
                 let name = name_src
                     .split(|c: char| c.is_whitespace() || c == '/' || c == '>')
@@ -550,7 +553,10 @@ mod tests {
     use super::*;
 
     fn s4() -> FormatSettings {
-        FormatSettings { indent_size: 4, use_tabs: false }
+        FormatSettings {
+            indent_size: 4,
+            use_tabs: false,
+        }
     }
 
     #[test]
@@ -597,9 +603,20 @@ mod tests {
         let src = "<html><body><br><p>text</p></body></html>";
         let out = XmlFormatter.format(src, &s4()).unwrap();
         // <br> should NOT add an indent level — <p> must appear at the same depth as <br>
-        let br_indent = out.lines().find(|l| l.contains("<br>")).map(|l| l.len() - l.trim_start().len()).unwrap_or(0);
-        let p_indent = out.lines().find(|l| l.contains("<p>")).map(|l| l.len() - l.trim_start().len()).unwrap_or(0);
-        assert_eq!(br_indent, p_indent, "<br> must not shift the indent of following siblings");
+        let br_indent = out
+            .lines()
+            .find(|l| l.contains("<br>"))
+            .map(|l| l.len() - l.trim_start().len())
+            .unwrap_or(0);
+        let p_indent = out
+            .lines()
+            .find(|l| l.contains("<p>"))
+            .map(|l| l.len() - l.trim_start().len())
+            .unwrap_or(0);
+        assert_eq!(
+            br_indent, p_indent,
+            "<br> must not shift the indent of following siblings"
+        );
     }
 
     #[test]
@@ -634,14 +651,20 @@ mod tests {
     #[test]
     fn trailing_bare_lt_preserved() {
         let out = XmlFormatter.format("<a/> <", &s4()).unwrap();
-        assert!(out.contains('<'), "trailing '<' must not be dropped: {out:?}");
+        assert!(
+            out.contains('<'),
+            "trailing '<' must not be dropped: {out:?}"
+        );
     }
 
     #[test]
     fn doctype_with_internal_subset() {
         let src = r#"<!DOCTYPE x [ <!ENTITY e "val"> ]><root/>"#;
         let out = XmlFormatter.format(src, &s4()).unwrap();
-        assert!(out.contains(r#"<!ENTITY e "val">"#), "internal subset must stay in the declaration: {out:?}");
+        assert!(
+            out.contains(r#"<!ENTITY e "val">"#),
+            "internal subset must stay in the declaration: {out:?}"
+        );
     }
 
     #[test]
@@ -690,7 +713,10 @@ mod tests {
     fn block_children_still_expand() {
         let src = "<div>text <p>para</p></div>";
         let out = XmlFormatter.format(src, &s4()).unwrap();
-        assert!(out.lines().count() > 1, "block-level children must expand: {out:?}");
+        assert!(
+            out.lines().count() > 1,
+            "block-level children must expand: {out:?}"
+        );
     }
 
     #[test]

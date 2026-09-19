@@ -67,7 +67,13 @@ impl NotepadRustApp {
 
                 // Language
                 draw_sep(ui);
-                dim(ui, doc.language_id.as_deref().unwrap_or("Plain Text").to_string());
+                dim(
+                    ui,
+                    doc.language_id
+                        .as_deref()
+                        .unwrap_or("Plain Text")
+                        .to_string(),
+                );
 
                 // Line ending
                 draw_sep(ui);

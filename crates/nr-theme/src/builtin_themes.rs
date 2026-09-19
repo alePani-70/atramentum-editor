@@ -8,8 +8,11 @@ use crate::theme::Theme;
 
 macro_rules! builtin_theme {
     ($file:literal) => {
-        toml::from_str::<Theme>(include_str!($file))
-            .expect(concat!("built-in theme asset ", $file, " must parse"))
+        toml::from_str::<Theme>(include_str!($file)).expect(concat!(
+            "built-in theme asset ",
+            $file,
+            " must parse"
+        ))
     };
 }
 

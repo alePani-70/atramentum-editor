@@ -213,10 +213,7 @@ impl SearchEngine {
                 }
                 last.or_else(|| {
                     if options.wrap {
-                        regex
-                            .find_iter(text)
-                            .last()
-                            .map(|m| (m.start(), m.end()))
+                        regex.find_iter(text).last().map(|m| (m.start(), m.end()))
                     } else {
                         None
                     }
@@ -278,12 +275,18 @@ impl SearchEngine {
                 });
                 if found.is_none() && options.wrap {
                     // Wrap to the last match in the document.
-                    for_each_literal_match_from(text, pattern, options.case_sensitive, 0, |s, e| {
-                        if !options.whole_word || whole_word_ok(text, s, e) {
-                            found = Some((s, e));
-                        }
-                        true
-                    });
+                    for_each_literal_match_from(
+                        text,
+                        pattern,
+                        options.case_sensitive,
+                        0,
+                        |s, e| {
+                            if !options.whole_word || whole_word_ok(text, s, e) {
+                                found = Some((s, e));
+                            }
+                            true
+                        },
+                    );
                 }
             }
             found
@@ -313,32 +316,38 @@ impl SearchEngine {
         let mut col = 1;
         let mut last_pos = 0;
 
-        for_each_literal_match_from(text, pattern, options.case_sensitive, 0, |match_start, match_end| {
-            // Check whole word boundary
-            if options.whole_word && !whole_word_ok(text, match_start, match_end) {
-                return true;
-            }
-
-            // Single-pass line/col tracking
-            for (_, ch) in text[last_pos..match_start].char_indices() {
-                if ch == '\n' {
-                    line += 1;
-                    col = 1;
-                } else {
-                    col += 1;
+        for_each_literal_match_from(
+            text,
+            pattern,
+            options.case_sensitive,
+            0,
+            |match_start, match_end| {
+                // Check whole word boundary
+                if options.whole_word && !whole_word_ok(text, match_start, match_end) {
+                    return true;
                 }
-            }
-            last_pos = match_start;
 
-            results.push(SearchResult {
-                start: match_start,
-                end: match_end,
-                matched_text: text[match_start..match_end].to_string(),
-                line,
-                column: col,
-            });
-            true
-        });
+                // Single-pass line/col tracking
+                for (_, ch) in text[last_pos..match_start].char_indices() {
+                    if ch == '\n' {
+                        line += 1;
+                        col = 1;
+                    } else {
+                        col += 1;
+                    }
+                }
+                last_pos = match_start;
+
+                results.push(SearchResult {
+                    start: match_start,
+                    end: match_end,
+                    matched_text: text[match_start..match_end].to_string(),
+                    line,
+                    column: col,
+                });
+                true
+            },
+        );
 
         Ok(results)
     }
@@ -347,7 +356,11 @@ impl SearchEngine {
     ///
     /// When `whole_word` is set the pattern is wrapped in `\b(?:...)\b` so
     /// regex mode honors the same whole-word semantics as literal search.
-    fn get_regex(pattern: &str, case_sensitive: bool, whole_word: bool) -> Result<Regex, SearchError> {
+    fn get_regex(
+        pattern: &str,
+        case_sensitive: bool,
+        whole_word: bool,
+    ) -> Result<Regex, SearchError> {
         /// Keeps a handful of recent regexes so alternating between two
         /// patterns (e.g. find + find-in-files) does not recompile each time.
         const REGEX_CACHE_MAX: usize = 8;
@@ -527,8 +540,18 @@ mod tests {
             case_sensitive: true,
             ..Default::default()
         };
-        assert_eq!(SearchEngine::find_all("foo_bar", "foo", opts).unwrap().len(), 0);
-        assert_eq!(SearchEngine::find_all("foo bar", "foo", opts).unwrap().len(), 1);
+        assert_eq!(
+            SearchEngine::find_all("foo_bar", "foo", opts)
+                .unwrap()
+                .len(),
+            0
+        );
+        assert_eq!(
+            SearchEngine::find_all("foo bar", "foo", opts)
+                .unwrap()
+                .len(),
+            1
+        );
     }
 
     #[test]
@@ -538,9 +561,13 @@ mod tests {
             wrap: false,
             ..Default::default()
         };
-        let r = SearchEngine::find_next("one two one", "one", 1, opts).unwrap().unwrap();
+        let r = SearchEngine::find_next("one two one", "one", 1, opts)
+            .unwrap()
+            .unwrap();
         assert_eq!(r.start, 8);
-        assert!(SearchEngine::find_next("one two one", "one", 9, opts).unwrap().is_none());
+        assert!(SearchEngine::find_next("one two one", "one", 9, opts)
+            .unwrap()
+            .is_none());
     }
 
     #[test]
@@ -550,7 +577,9 @@ mod tests {
             wrap: true,
             ..Default::default()
         };
-        let r = SearchEngine::find_next("one two one", "one", 9, opts).unwrap().unwrap();
+        let r = SearchEngine::find_next("one two one", "one", 9, opts)
+            .unwrap()
+            .unwrap();
         assert_eq!(r.start, 0, "wrap should return the first match");
 
         let back = SearchOptions {
@@ -559,12 +588,18 @@ mod tests {
             ..Default::default()
         };
         // Backward search finds matches with end <= from
-        let r = SearchEngine::find_next("one two one", "one", 3, back).unwrap().unwrap();
+        let r = SearchEngine::find_next("one two one", "one", 3, back)
+            .unwrap()
+            .unwrap();
         assert_eq!(r.start, 0);
         // from inside/before the first match → wrap to the last match
-        let r = SearchEngine::find_next("one two one", "one", 1, back).unwrap().unwrap();
+        let r = SearchEngine::find_next("one two one", "one", 1, back)
+            .unwrap()
+            .unwrap();
         assert_eq!(r.start, 8);
-        let r = SearchEngine::find_next("one two one", "one", 0, back).unwrap().unwrap();
+        let r = SearchEngine::find_next("one two one", "one", 0, back)
+            .unwrap()
+            .unwrap();
         assert_eq!(r.start, 8);
     }
 
@@ -575,9 +610,13 @@ mod tests {
             wrap: false,
             ..Default::default()
         };
-        let r = SearchEngine::find_next("one two one", "one", 8, opts).unwrap().unwrap();
+        let r = SearchEngine::find_next("one two one", "one", 8, opts)
+            .unwrap()
+            .unwrap();
         assert_eq!(r.start, 0);
-        let r = SearchEngine::find_next("one two one", "one", 11, opts).unwrap().unwrap();
+        let r = SearchEngine::find_next("one two one", "one", 11, opts)
+            .unwrap()
+            .unwrap();
         assert_eq!(r.start, 8);
     }
 
@@ -590,7 +629,9 @@ mod tests {
             ..Default::default()
         };
         // Nearest match before the cursor, not the first match in the document.
-        let r = SearchEngine::find_next("ab x ab x ab", "ab", 9, opts).unwrap().unwrap();
+        let r = SearchEngine::find_next("ab x ab x ab", "ab", 9, opts)
+            .unwrap()
+            .unwrap();
         assert_eq!(r.start, 5);
 
         // Whole-word filtering walks further left past non-word hits.
@@ -598,25 +639,32 @@ mod tests {
             whole_word: true,
             ..opts
         };
-        let r = SearchEngine::find_next("cat scatter cat", "cat", 15, ww).unwrap().unwrap();
+        let r = SearchEngine::find_next("cat scatter cat", "cat", 15, ww)
+            .unwrap()
+            .unwrap();
         assert_eq!(r.start, 12);
-        let r = SearchEngine::find_next("cat scatter", "cat", 11, ww).unwrap().unwrap();
+        let r = SearchEngine::find_next("cat scatter", "cat", 11, ww)
+            .unwrap()
+            .unwrap();
         assert_eq!(r.start, 0);
 
         // Wrap returns the rightmost match.
-        let wrap = SearchOptions {
-            wrap: true,
-            ..opts
-        };
-        let r = SearchEngine::find_next("ab x ab", "ab", 0, wrap).unwrap().unwrap();
+        let wrap = SearchOptions { wrap: true, ..opts };
+        let r = SearchEngine::find_next("ab x ab", "ab", 0, wrap)
+            .unwrap()
+            .unwrap();
         assert_eq!(r.start, 5);
     }
 
     #[test]
     fn test_find_next_case_insensitive_unicode() {
-        let r = SearchEngine::find_next("İ x İ x", "x", 0, ci()).unwrap().unwrap();
+        let r = SearchEngine::find_next("İ x İ x", "x", 0, ci())
+            .unwrap()
+            .unwrap();
         assert_eq!(r.matched_text, "x");
-        let r2 = SearchEngine::find_next("İ x İ x", "x", r.end, ci()).unwrap().unwrap();
+        let r2 = SearchEngine::find_next("İ x İ x", "x", r.end, ci())
+            .unwrap()
+            .unwrap();
         assert_eq!(r2.matched_text, "x");
         assert!(r2.start > r.start);
     }
@@ -650,7 +698,9 @@ mod tests {
         assert_eq!(results[1].matched_text, "dog");
 
         // find_next honors it too.
-        let r = SearchEngine::find_next("scatter cat", "cat", 0, opts).unwrap().unwrap();
+        let r = SearchEngine::find_next("scatter cat", "cat", 0, opts)
+            .unwrap()
+            .unwrap();
         assert_eq!(r.start, 8);
     }
 
@@ -680,7 +730,9 @@ mod tests {
     #[test]
     fn test_empty_pattern() {
         assert!(SearchEngine::find_all("text", "", ci()).unwrap().is_empty());
-        assert!(SearchEngine::find_next("text", "", 0, ci()).unwrap().is_none());
+        assert!(SearchEngine::find_next("text", "", 0, ci())
+            .unwrap()
+            .is_none());
     }
 
     #[test]

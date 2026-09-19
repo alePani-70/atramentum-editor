@@ -259,8 +259,11 @@ impl NotepadRustApp {
                         toggle(ui, "Toolbar", &mut self.toolbar_visible);
                         toggle(ui, "Status Bar", &mut self.show_status_bar);
                         if toggle(ui, "Word Wrap", &mut self.word_wrap) {
-                            self.config.settings.editor.word_wrap =
-                                if self.word_wrap { "word".to_string() } else { "off".to_string() };
+                            self.config.settings.editor.word_wrap = if self.word_wrap {
+                                "word".to_string()
+                            } else {
+                                "off".to_string()
+                            };
                             self.config.save();
                         }
                         toggle(ui, "Line Numbers", &mut self.show_line_numbers);

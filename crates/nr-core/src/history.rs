@@ -156,7 +156,10 @@ mod tests {
         let mut history = History::new();
         for i in 0..MAX_UNDO_ENTRIES + 50 {
             let mut txn = Transaction::new();
-            txn.add_operation(crate::Operation::Insert { at: i, text: "a".to_string() });
+            txn.add_operation(crate::Operation::Insert {
+                at: i,
+                text: "a".to_string(),
+            });
             history.push(txn);
         }
         assert_eq!(history.undo_stack.len(), MAX_UNDO_ENTRIES);
@@ -167,7 +170,10 @@ mod tests {
     fn test_clear_resets_revision() {
         let mut history = History::new();
         let mut txn = Transaction::new();
-        txn.add_operation(crate::Operation::Insert { at: 0, text: "a".to_string() });
+        txn.add_operation(crate::Operation::Insert {
+            at: 0,
+            text: "a".to_string(),
+        });
         history.push(txn);
         assert_eq!(history.current_revision(), 1);
 
