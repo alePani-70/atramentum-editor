@@ -71,6 +71,22 @@ fn write_file_atomic(path: &std::path::Path, bytes: &[u8]) -> std::io::Result<()
     result
 }
 
+/// Severity of a toast notification; controls its color.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ToastKind {
+    Success,
+    Info,
+    Warning,
+    Error,
+}
+
+/// A transient on-screen notification that auto-fades after a few seconds.
+pub struct Toast {
+    pub message: String,
+    pub kind: ToastKind,
+    pub shown_at: std::time::Instant,
+}
+
 /// The main application state
 pub struct NotepadRustApp {
     /// Open documents by ID
@@ -157,6 +173,8 @@ pub struct NotepadRustApp {
     pub close_confirm_doc: Option<DocumentId>,
     /// Document formatter registry
     pub format_registry: nr_format::FormatRegistry,
+    /// Transient toast notification overlay (auto-fades)
+    pub toast: Option<Toast>,
     /// Filter query for the folder tree (type-to-filter)
     pub folder_filter_query: String,
     /// Cached paths matching the current folder filter query
@@ -301,6 +319,7 @@ impl NotepadRustApp {
             close_confirm_visible: false,
             close_confirm_doc: None,
             format_registry: nr_format::FormatRegistry::with_builtins(),
+            toast: None,
             folder_filter_query: String::new(),
             folder_filter_cache: Vec::new(),
             folder_filter_dirty: None,
@@ -1349,22 +1368,32 @@ impl NotepadRustApp {
 
         match self.format_registry.get_for_language(&lang_id) {
             None => {
-                self.set_status(&format!(
+                let msg = format!(
                     "No formatter for language \"{}\"",
-                    if lang_id.is_empty() { "plain text" } else { &lang_id }
-                ));
+                    if lang_id.is_empty() {
+                        "plain text"
+                    } else {
+                        &lang_id
+                    }
+                );
+                self.set_status(&msg);
+                self.show_toast(msg, ToastKind::Warning);
             }
             Some(fmt) => match fmt.format(&text, &settings) {
                 Ok(formatted) => {
                     if formatted == text {
                         self.set_status("Already formatted");
+                        self.show_toast("Already formatted", ToastKind::Info);
                     } else if let Some(doc) = self.documents.get_mut(&id) {
                         doc.replace_whole_text(formatted);
                         self.set_status("Document formatted");
+                        self.show_toast("Document formatted", ToastKind::Success);
                     }
                 }
                 Err(e) => {
-                    self.set_status(&format!("Format error: {}", e));
+                    let msg = format!("Format error: {}", e);
+                    self.set_status(&msg);
+                    self.show_toast(msg, ToastKind::Error);
                 }
             },
         }
@@ -1374,6 +1403,67 @@ impl NotepadRustApp {
     pub fn set_status(&mut self, msg: &str) {
         self.status_message = msg.to_string();
         self.status_timeout = 5.0; // 5 seconds
+    }
+
+    /// Show a transient toast notification overlay (auto-fades after ~2s).
+    pub fn show_toast(&mut self, message: impl Into<String>, kind: ToastKind) {
+        self.toast = Some(Toast {
+            message: message.into(),
+            kind,
+            shown_at: std::time::Instant::now(),
+        });
+    }
+
+    /// Render the toast overlay (if any) on top of everything else.
+    fn render_toast(&mut self, ctx: &egui::Context) {
+        const HOLD_SECS: f32 = 2.0;
+        const FADE_SECS: f32 = 0.4;
+
+        let (message, kind, elapsed) = match &self.toast {
+            Some(t) => (
+                t.message.clone(),
+                t.kind,
+                t.shown_at.elapsed().as_secs_f32(),
+            ),
+            None => return,
+        };
+        if elapsed > HOLD_SECS + FADE_SECS {
+            self.toast = None;
+            return;
+        }
+        let opacity = if elapsed > HOLD_SECS {
+            1.0 - (elapsed - HOLD_SECS) / FADE_SECS
+        } else {
+            1.0
+        };
+        let bg = match kind {
+            ToastKind::Success => self.theme_manager.active_theme().accent_color(),
+            ToastKind::Info => egui::Color32::from_gray(110),
+            ToastKind::Warning => egui::Color32::from_rgb(217, 145, 37),
+            ToastKind::Error => egui::Color32::from_rgb(196, 64, 64),
+        };
+
+        egui::Area::new(egui::Id::new("toast"))
+            .anchor(egui::Align2::CENTER_TOP, egui::vec2(0.0, 48.0))
+            .order(egui::Order::Foreground)
+            .show(ctx, |ui| {
+                // egui 0.24 has no Ui::set_opacity; fade by scaling color alpha.
+                egui::Frame::none()
+                    .fill(bg.linear_multiply(opacity))
+                    .rounding(6.0)
+                    .inner_margin(egui::Margin::symmetric(14.0, 9.0))
+                    .show(ui, |ui| {
+                        ui.label(
+                            egui::RichText::new(&message)
+                                .color(egui::Color32::WHITE.linear_multiply(opacity))
+                                .strong()
+                                .size(13.0),
+                        );
+                    });
+            });
+
+        // Keep repainting while the toast is visible so the fade animates.
+        ctx.request_repaint_after(std::time::Duration::from_millis(50));
     }
 
     /// Show the find/replace bar and focus the find field with an empty query.
@@ -1753,6 +1843,9 @@ impl eframe::App for NotepadRustApp {
         egui::CentralPanel::default().show(ctx, |ui| {
             self.editor_area(ui);
         });
+
+        // Render toast overlay on top of everything
+        self.render_toast(ctx);
     }
 
     fn on_exit(&mut self, _ctx: Option<&eframe::glow::Context>) {
