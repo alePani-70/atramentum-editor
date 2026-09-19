@@ -837,8 +837,21 @@ impl NotepadRustApp {
                             egui::vec2(2.0, cursor_height),
                         );
 
-                        // Add a small margin so the cursor isn't flush against the viewport edge.
-                        ui.scroll_to_rect(cursor_rect.expand(4.0), None);
+                        // Pad the target with a few lines of vertical context (and some
+                        // horizontal room) before asking egui to scroll it into view.
+                        // `scroll_to_rect` only scrolls the minimum needed to bring the
+                        // WHOLE given rect on-screen and is a no-op if it's already
+                        // visible, so padding this way means: leave the view alone when
+                        // the cursor/match is already visible, and when it isn't, land it
+                        // a few lines from the edge it scrolled in from instead of flush
+                        // against the viewport boundary (a bare 4px margin could leave it
+                        // right on the edge — technically "in view" but easy to miss, or
+                        // clipped by the viewport-culling rounding in this same function).
+                        const SCROLL_MARGIN_LINES: f32 = 3.0;
+                        const SCROLL_MARGIN_X: f32 = 40.0;
+                        let padded_rect = cursor_rect
+                            .expand2(egui::vec2(SCROLL_MARGIN_X, SCROLL_MARGIN_LINES * line_height));
+                        ui.scroll_to_rect(padded_rect, None);
                     }
 
                     // Ensure the scroll area knows the true content bounds so scrolling
