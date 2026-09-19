@@ -73,14 +73,10 @@ impl NotepadRustApp {
             (
                 theme.accent_color(),
                 theme.separator_color(),
-                hex_to_color32(&theme.ui_colors.tab_active_bg)
-                    .unwrap_or(theme.editor_bg_color()),
-                hex_to_color32(&theme.ui_colors.tab_inactive_bg)
-                    .unwrap_or(theme.ui_bg_color()),
-                hex_to_color32(&theme.ui_colors.tab_active_fg)
-                    .unwrap_or(theme.editor_fg_color()),
-                hex_to_color32(&theme.ui_colors.tab_inactive_fg)
-                    .unwrap_or(theme.editor_fg_color()),
+                hex_to_color32(&theme.ui_colors.tab_active_bg).unwrap_or(theme.editor_bg_color()),
+                hex_to_color32(&theme.ui_colors.tab_inactive_bg).unwrap_or(theme.ui_bg_color()),
+                hex_to_color32(&theme.ui_colors.tab_active_fg).unwrap_or(theme.editor_fg_color()),
+                hex_to_color32(&theme.ui_colors.tab_inactive_fg).unwrap_or(theme.editor_fg_color()),
             )
         };
 
@@ -98,8 +94,16 @@ impl NotepadRustApp {
                     let is_modified = doc.is_modified();
 
                     // Tab styling with clear visual separation
-                    let bg = if is_active { tab_active_bg } else { tab_inactive_bg };
-                    let fg = if is_active { tab_active_fg } else { tab_inactive_fg };
+                    let bg = if is_active {
+                        tab_active_bg
+                    } else {
+                        tab_inactive_bg
+                    };
+                    let fg = if is_active {
+                        tab_active_fg
+                    } else {
+                        tab_inactive_fg
+                    };
 
                     // Build tab label with modification indicator
                     let label_text = if is_modified {
@@ -327,11 +331,9 @@ impl NotepadRustApp {
                     // Use inner viewport width so content size matches the scroll area
                     let inner_width = ui.available_width();
 
-                    // Computed early so the cursor-draw pass below (which runs
-                    // before the `ui.interact()` call that normally produces
-                    // this same id/response) can check real focus state too.
-                    // See the caret-visibility comment further down for why
-                    // this must track *actual* egui focus and not just
+                    // Computed before the `ui.interact()` call below so both the
+                    // interaction and the cursor-draw pass can check real focus
+                    // state. This must track *actual* egui focus and not just
                     // `self.find_visible` — a find/replace field, goto-line
                     // box, etc. can hold focus while the bar itself stays open
                     // or after the user clicks back into the document.
@@ -341,12 +343,14 @@ impl NotepadRustApp {
                         current_focus == Some(editor_id) || current_focus.is_none()
                     };
 
-                    // Get cursor position for rendering
-                    let (cursor_line, cursor_col) = self.documents[&doc_id].cursor_line_col();
-
-                    // Get selection info for rendering
-                    let (sel_start, sel_end) = self.documents[&doc_id].primary_selection().range();
-                    let has_selection = sel_start != sel_end;
+                    // Cursor position *before* this frame's input is processed.
+                    // Rendering below uses the post-input position (captured after
+                    // `handle_editor_input` runs); these pre-input values are kept
+                    // only so the auto-scroll check at the end of the frame can
+                    // detect whether the cursor moved. Byte-based column: the row
+                    // geometry (`Row::start_byte`/`end_byte`) is in UTF-8 bytes.
+                    let (pre_input_cursor_line, pre_input_cursor_col) =
+                        self.documents[&doc_id].cursor_line_byte_col();
 
                     // Text area horizontal offset
                     let text_x = if self.show_line_numbers {
@@ -374,7 +378,10 @@ impl NotepadRustApp {
 
                     // Build display rows. When wrapping is off each document line is
                     // exactly one row; when on, long lines are split.
-                    let (rows, line_first_row) = {
+                    // NOTE: this pre-input build only feeds viewport culling and the
+                    // interaction rect; the rows are rebuilt after input handling
+                    // below and that post-input build is what gets rendered.
+                    let (rows, _line_first_row) = {
                         let doc = &self.documents[&doc_id];
                         build_rows(doc, total_lines, self.word_wrap, wrap_cols)
                     };
@@ -410,6 +417,122 @@ impl NotepadRustApp {
                     let last_row = ((clip.max.y - content_top) / line_height).ceil() as usize;
                     let first_row = first_row.saturating_sub(1);
                     let last_row = (last_row + 1).min(total_rows);
+
+                    // Interaction, focus handling and keyboard input all run BEFORE
+                    // the render pass below so freshly typed/deleted text and the
+                    // caret are painted in the same frame the input is processed.
+                    // (Painting first and applying input afterwards would leave both
+                    // the text and the caret one keystroke behind until the next
+                    // repaint.)
+                    //
+                    // Use the exact document height so the view cannot scroll past the
+                    // text. Keep the interaction rect at least as tall as the viewport
+                    // so clicks in the blank area below short files still focus the
+                    // editor.
+                    let content_height = total_rows as f32 * line_height;
+                    let viewport_height = ui.available_height();
+                    let editor_height = content_height.max(viewport_height);
+                    let editor_rect = egui::Rect::from_min_size(
+                        ui.cursor().min,
+                        egui::vec2(content_width, editor_height),
+                    );
+                    let response =
+                        ui.interact(editor_rect, editor_id, egui::Sense::click_and_drag());
+
+                    // Request focus on click
+                    if response.clicked() || response.drag_started() {
+                        ui.memory_mut(|mem| mem.request_focus(editor_id));
+                    }
+
+                    // If editor had focus last frame but lost it, and user didn't click elsewhere, reclaim it.
+                    // Don't reclaim focus while the find/replace bar is visible so the user can type in it.
+                    //
+                    // Both `!self.find_visible` guards below (here and at the
+                    // default-focus check) are load-bearing: this editor area
+                    // is a custom-drawn widget that aggressively re-claims
+                    // egui keyboard focus whenever nothing else holds it, and
+                    // egui's `Context::wants_keyboard_input()` can't tell that
+                    // apart from a real `TextEdit` wanting to type. A past bug
+                    // (see the Ctrl+F/F3 handler in app.rs) gated the find
+                    // shortcut on `wants_keyboard_input()`, which was true
+                    // whenever the editor held focus — i.e. almost always —
+                    // so Ctrl+F silently did nothing while editing. If these
+                    // `find_visible` guards are ever removed or weakened, the
+                    // editor will steal focus back from the find/replace
+                    // fields while the user is typing a search.
+                    if self.editor_had_focus && !self.find_visible {
+                        let current_focus = ui.ctx().memory(|m| m.focus());
+                        if current_focus != Some(editor_id) {
+                            let clicked_elsewhere = ui.ctx().input(|i| {
+                                i.pointer.any_click()
+                                    && i.pointer
+                                        .interact_pos()
+                                        .map_or(false, |pos| !response.rect.contains(pos))
+                            });
+                            if !clicked_elsewhere {
+                                ui.memory_mut(|mem| mem.request_focus(editor_id));
+                            }
+                        }
+                    }
+
+                    // Default focus: if no widget has focus, give it to the editor
+                    // so typing works immediately without requiring a manual click first.
+                    // Skip this while the find bar is open so it can retain focus.
+                    let has_any_focus = ui.ctx().memory(|m| m.focus()).is_some();
+                    if !has_any_focus && !self.find_visible {
+                        ui.memory_mut(|mem| mem.request_focus(editor_id));
+                    }
+
+                    // Keep PageUp/PageDown in sync with the real viewport height.
+                    let visible_rows =
+                        (response.rect.height() / line_height).floor().max(1.0) as usize;
+                    if let Some(doc) = self.documents.get_mut(&doc_id) {
+                        doc.set_page_lines(visible_rows);
+                    }
+
+                    // Only process keyboard input when editor is focused
+                    if response.has_focus() || !has_any_focus {
+                        self.handle_editor_input(ui, doc_id);
+
+                        // Re-assert focus after navigation keys to prevent egui from stealing it
+                        if response.has_focus() {
+                            let nav_key_pressed = ui.ctx().input(|i| {
+                                i.key_pressed(egui::Key::ArrowLeft)
+                                    || i.key_pressed(egui::Key::ArrowRight)
+                                    || i.key_pressed(egui::Key::ArrowUp)
+                                    || i.key_pressed(egui::Key::ArrowDown)
+                                    || i.key_pressed(egui::Key::Backspace)
+                                    || i.key_pressed(egui::Key::Delete)
+                                    || i.key_pressed(egui::Key::Home)
+                                    || i.key_pressed(egui::Key::End)
+                                    || i.key_pressed(egui::Key::PageUp)
+                                    || i.key_pressed(egui::Key::PageDown)
+                            });
+                            if nav_key_pressed {
+                                ui.memory_mut(|mem| mem.request_focus(editor_id));
+                            }
+                        }
+                    }
+
+                    // Rebuild display rows after editing so the render pass below and
+                    // the scroll/cursor math use the current document geometry (e.g.,
+                    // after inserting a newline).
+                    let (rows, line_first_row) = {
+                        let doc = &self.documents[&doc_id];
+                        build_rows(doc, doc.line_count().max(1), self.word_wrap, wrap_cols)
+                    };
+                    let total_rows = rows.len().max(1);
+                    let content_height = total_rows as f32 * line_height;
+                    // Re-clamp the culling range (computed from pre-input geometry
+                    // above) in case the edit removed rows.
+                    let last_row = last_row.min(total_rows);
+
+                    // Post-input cursor/selection state for rendering. Byte-based
+                    // column to match the row byte geometry.
+                    let (cursor_line, cursor_col) =
+                        self.documents[&doc_id].cursor_line_byte_col();
+                    let (sel_start, sel_end) = self.documents[&doc_id].primary_selection().range();
+                    let has_selection = sel_start != sel_end;
 
                     // Gutter / editor separator line (draw once, not per-row)
                     if self.show_line_numbers {
@@ -466,7 +589,8 @@ impl NotepadRustApp {
                                 ui.cursor().min + egui::vec2(text_x - 4.0, line_y),
                                 egui::vec2(available.x - text_x, line_height),
                             );
-                            ui.painter().rect_filled(highlight_rect, 0.0, current_line_bg);
+                            ui.painter()
+                                .rect_filled(highlight_rect, 0.0, current_line_bg);
                         }
 
                         // Render text selection highlight
@@ -490,7 +614,8 @@ impl NotepadRustApp {
                                 let text_before_sel = &row_text[..sel_start_in_row];
                                 let selected_text = &row_text[sel_start_in_row..sel_end_in_row];
 
-                                let sel_prefix_width = prefix_width(ui, text_before_sel, self.font_size);
+                                let sel_prefix_width =
+                                    prefix_width(ui, text_before_sel, self.font_size);
                                 let sel_width = prefix_width(ui, selected_text, self.font_size);
 
                                 let highlight_rect = egui::Rect::from_min_size(
@@ -521,12 +646,11 @@ impl NotepadRustApp {
                             && cursor_col <= row.end_byte
                         {
                             let col_in_row = cursor_col.saturating_sub(row.start_byte);
-                            let safe_col = floor_char_boundary(
-                                row_text,
-                                col_in_row.min(row_text.len()),
-                            );
+                            let safe_col =
+                                floor_char_boundary(row_text, col_in_row.min(row_text.len()));
                             let text_before_cursor = &row_text[..safe_col];
-                            let cursor_x = text_x + prefix_width(ui, text_before_cursor, self.font_size);
+                            let cursor_x =
+                                text_x + prefix_width(ui, text_before_cursor, self.font_size);
                             let cursor_y = line_y + 2.0;
                             let cursor_height = self.font_size * 1.2;
 
@@ -552,95 +676,6 @@ impl NotepadRustApp {
                         }
                     }
 
-                    // Set content size for scrolling and handle mouse/keyboard input.
-                    // Use the exact document height so the view cannot scroll past the text.
-                    // Keep the interaction rect at least as tall as the viewport so clicks
-                    // in the blank area below short files still focus the editor.
-                    let content_height = total_rows as f32 * line_height;
-                    let viewport_height = ui.available_height();
-                    let editor_height = content_height.max(viewport_height);
-                    let editor_rect = egui::Rect::from_min_size(
-                        ui.cursor().min,
-                        egui::vec2(content_width, editor_height),
-                    );
-                    // `editor_id` computed earlier (before the cursor-draw pass above).
-                    let response =
-                        ui.interact(editor_rect, editor_id, egui::Sense::click_and_drag());
-
-                    // Request focus on click
-                    if response.clicked() || response.drag_started() {
-                        ui.memory_mut(|mem| mem.request_focus(editor_id));
-                    }
-
-                    // If editor had focus last frame but lost it, and user didn't click elsewhere, reclaim it.
-                    // Don't reclaim focus while the find/replace bar is visible so the user can type in it.
-                    //
-                    // Both `!self.find_visible` guards below (here and at the
-                    // default-focus check) are load-bearing: this editor area
-                    // is a custom-drawn widget that aggressively re-claims
-                    // egui keyboard focus whenever nothing else holds it, and
-                    // egui's `Context::wants_keyboard_input()` can't tell that
-                    // apart from a real `TextEdit` wanting to type. A past bug
-                    // (see the Ctrl+F/F3 handler in app.rs) gated the find
-                    // shortcut on `wants_keyboard_input()`, which was true
-                    // whenever the editor held focus — i.e. almost always —
-                    // so Ctrl+F silently did nothing while editing. If these
-                    // `find_visible` guards are ever removed or weakened, the
-                    // editor will steal focus back from the find/replace
-                    // fields while the user is typing a search.
-                    if self.editor_had_focus && !self.find_visible {
-                        let current_focus = ui.ctx().memory(|m| m.focus());
-                        if current_focus != Some(editor_id) {
-                            let clicked_elsewhere = ui.ctx().input(|i| {
-                                i.pointer.any_click()
-                                    && i.pointer
-                                        .interact_pos()
-                                        .map_or(false, |pos| !response.rect.contains(pos))
-                            });
-                            if !clicked_elsewhere {
-                                ui.memory_mut(|mem| mem.request_focus(editor_id));
-                            }
-                        }
-                    }
-
-                    // Default focus: if no widget has focus, give it to the editor
-                    // so typing works immediately without requiring a manual click first.
-                    // Skip this while the find bar is open so it can retain focus.
-                    let has_any_focus = ui.ctx().memory(|m| m.focus()).is_some();
-                    if !has_any_focus && !self.find_visible {
-                        ui.memory_mut(|mem| mem.request_focus(editor_id));
-                    }
-
-                    // Keep PageUp/PageDown in sync with the real viewport height.
-                    let visible_rows = (response.rect.height() / line_height).floor().max(1.0) as usize;
-                    if let Some(doc) = self.documents.get_mut(&doc_id) {
-                        doc.set_page_lines(visible_rows);
-                    }
-
-                    // Only process keyboard input when editor is focused
-                    if response.has_focus() || !has_any_focus {
-                        self.handle_editor_input(ui, doc_id);
-
-                        // Re-assert focus after navigation keys to prevent egui from stealing it
-                        if response.has_focus() {
-                            let nav_key_pressed = ui.ctx().input(|i| {
-                                i.key_pressed(egui::Key::ArrowLeft)
-                                    || i.key_pressed(egui::Key::ArrowRight)
-                                    || i.key_pressed(egui::Key::ArrowUp)
-                                    || i.key_pressed(egui::Key::ArrowDown)
-                                    || i.key_pressed(egui::Key::Backspace)
-                                    || i.key_pressed(egui::Key::Delete)
-                                    || i.key_pressed(egui::Key::Home)
-                                    || i.key_pressed(egui::Key::End)
-                                    || i.key_pressed(egui::Key::PageUp)
-                                    || i.key_pressed(egui::Key::PageDown)
-                            });
-                            if nav_key_pressed {
-                                ui.memory_mut(|mem| mem.request_focus(editor_id));
-                            }
-                        }
-                    }
-
                     // Handle double click (select word under cursor)
                     if response.double_clicked() {
                         self.cursor_last_active = ui.ctx().input(|i| i.time);
@@ -654,11 +689,11 @@ impl NotepadRustApp {
                                 let row = &rows[clicked_row];
                                 let line_start = doc.line_start_byte(row.line);
                                 let line_text = doc.line(row.line);
-                                let display_text = line_text
-                                    .trim_end_matches('\n')
-                                    .trim_end_matches('\r');
+                                let display_text =
+                                    line_text.trim_end_matches('\n').trim_end_matches('\r');
                                 let row_text = &display_text[row.start_byte..row.end_byte];
-                                let col_in_row = pixel_to_byte_col(row_text, click_x_in_text, char_width);
+                                let col_in_row =
+                                    pixel_to_byte_col(row_text, click_x_in_text, char_width);
                                 let byte_col = row.start_byte + col_in_row;
                                 let pos = line_start + byte_col;
                                 let (word_start, word_end) = doc.word_range_at(pos);
@@ -672,7 +707,10 @@ impl NotepadRustApp {
                     // Handle single click (position cursor, clear selection).
                     // Right-clicks must NOT clear an existing selection, otherwise the
                     // context menu would show Cut/Copy disabled.
-                    if response.clicked() && !response.double_clicked() && !response.secondary_clicked() {
+                    if response.clicked()
+                        && !response.double_clicked()
+                        && !response.secondary_clicked()
+                    {
                         self.cursor_last_active = ui.ctx().input(|i| i.time);
                         if let Some(pointer_pos) = response.interact_pointer_pos() {
                             let local_pos = pointer_pos - response.rect.min;
@@ -683,15 +721,11 @@ impl NotepadRustApp {
                             if let Some(doc) = self.documents.get_mut(&doc_id) {
                                 let row = &rows[clicked_row];
                                 let line_text = doc.line(row.line);
-                                let display_text = line_text
-                                    .trim_end_matches('\n')
-                                    .trim_end_matches('\r');
+                                let display_text =
+                                    line_text.trim_end_matches('\n').trim_end_matches('\r');
                                 let row_text = &display_text[row.start_byte..row.end_byte];
-                                let col_in_row = pixel_to_byte_col(
-                                    row_text,
-                                    click_x_in_text,
-                                    char_width,
-                                );
+                                let col_in_row =
+                                    pixel_to_byte_col(row_text, click_x_in_text, char_width);
                                 let byte_col = row.start_byte + col_in_row;
                                 doc.set_cursor_line_col(row.line, byte_col);
                             }
@@ -714,11 +748,11 @@ impl NotepadRustApp {
                                 let row = &rows[row_idx];
                                 let line_start = doc.line_start_byte(row.line);
                                 let line_text = doc.line(row.line);
-                                let display_text = line_text
-                                    .trim_end_matches('\n')
-                                    .trim_end_matches('\r');
+                                let display_text =
+                                    line_text.trim_end_matches('\n').trim_end_matches('\r');
                                 let row_text = &display_text[row.start_byte..row.end_byte];
-                                let col_in_row = pixel_to_byte_col(row_text, click_x_in_text, char_width);
+                                let col_in_row =
+                                    pixel_to_byte_col(row_text, click_x_in_text, char_width);
                                 let byte_col = row.start_byte + col_in_row;
                                 let pos = line_start + byte_col;
                                 doc.set_selections(vec![nr_core::Selection::new(pos, pos)]);
@@ -739,11 +773,11 @@ impl NotepadRustApp {
                                 let row = &rows[row_idx];
                                 let line_start = doc.line_start_byte(row.line);
                                 let line_text = doc.line(row.line);
-                                let display_text = line_text
-                                    .trim_end_matches('\n')
-                                    .trim_end_matches('\r');
+                                let display_text =
+                                    line_text.trim_end_matches('\n').trim_end_matches('\r');
                                 let row_text = &display_text[row.start_byte..row.end_byte];
-                                let col_in_row = pixel_to_byte_col(row_text, click_x_in_text, char_width);
+                                let col_in_row =
+                                    pixel_to_byte_col(row_text, click_x_in_text, char_width);
                                 let byte_col = row.start_byte + col_in_row;
                                 let pos = line_start + byte_col;
                                 doc.set_primary_head(pos);
@@ -794,41 +828,29 @@ impl NotepadRustApp {
                         }
                     });
 
-                    // Rebuild display rows after editing so cursor/scroll math uses
-                    // the current document geometry (e.g., after inserting a newline).
-                    let (rows, line_first_row) = {
-                        let doc = &self.documents[&doc_id];
-                        build_rows(doc, doc.line_count().max(1), self.word_wrap, wrap_cols)
-                    };
-                    let total_rows = rows.len().max(1);
-                    let content_height = total_rows as f32 * line_height;
-
                     // Auto-scroll to keep cursor visible after keyboard navigation or find.
                     // scroll_to_cursor is set by find_next/find_previous which run inside
                     // the find bar panel — before editor_area — so the cursor position
                     // appears unchanged here even though the cursor moved.
-                    let (new_cursor_line, new_cursor_col) =
-                        self.documents[&doc_id].cursor_line_col();
-                    if new_cursor_line != cursor_line
-                        || new_cursor_col != cursor_col
+                    if cursor_line != pre_input_cursor_line
+                        || cursor_col != pre_input_cursor_col
                         || self.scroll_to_cursor
                     {
                         self.scroll_to_cursor = false;
                         let cursor_row =
-                            row_index_for_col(&rows, &line_first_row, new_cursor_line, new_cursor_col);
-                        let cursor_line_text = self.documents[&doc_id].line(new_cursor_line);
+                            row_index_for_col(&rows, &line_first_row, cursor_line, cursor_col);
+                        let cursor_line_text = self.documents[&doc_id].line(cursor_line);
                         let display_text = cursor_line_text
                             .trim_end_matches('\n')
                             .trim_end_matches('\r');
                         let row = &rows[cursor_row];
                         let row_text = &display_text[row.start_byte..row.end_byte];
-                        let col_in_row = new_cursor_col.saturating_sub(row.start_byte);
-                        let safe_col = floor_char_boundary(
-                            row_text,
-                            col_in_row.min(row_text.len()),
-                        );
+                        let col_in_row = cursor_col.saturating_sub(row.start_byte);
+                        let safe_col =
+                            floor_char_boundary(row_text, col_in_row.min(row_text.len()));
                         let text_before_cursor = &row_text[..safe_col];
-                        let cursor_x = text_x + prefix_width(ui, text_before_cursor, self.font_size);
+                        let cursor_x =
+                            text_x + prefix_width(ui, text_before_cursor, self.font_size);
                         let cursor_y = cursor_row as f32 * line_height + 2.0;
                         let cursor_height = self.font_size * 1.2;
 
@@ -1116,12 +1138,7 @@ fn build_rows(
 }
 
 /// Find the row index that contains the given byte column within a line.
-fn row_index_for_col(
-    rows: &[Row],
-    line_first_row: &[usize],
-    line: usize,
-    col: usize,
-) -> usize {
+fn row_index_for_col(rows: &[Row], line_first_row: &[usize], line: usize, col: usize) -> usize {
     let first = line_first_row[line];
     let mut idx = 0;
     while first + idx + 1 < rows.len()
@@ -1261,9 +1278,21 @@ mod tests {
     #[test]
     fn row_index_for_col_finds_wrapped_row() {
         let rows = vec![
-            Row { line: 0, start_byte: 0, end_byte: 4 },
-            Row { line: 0, start_byte: 4, end_byte: 8 },
-            Row { line: 1, start_byte: 0, end_byte: 4 },
+            Row {
+                line: 0,
+                start_byte: 0,
+                end_byte: 4,
+            },
+            Row {
+                line: 0,
+                start_byte: 4,
+                end_byte: 8,
+            },
+            Row {
+                line: 1,
+                start_byte: 0,
+                end_byte: 4,
+            },
         ];
         let line_first_row = vec![0, 2];
         assert_eq!(row_index_for_col(&rows, &line_first_row, 0, 1), 0);
