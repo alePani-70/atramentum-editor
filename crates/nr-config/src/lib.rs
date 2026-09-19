@@ -186,7 +186,7 @@ mod tests {
         let s: Session = toml::from_str("active_document = 2\n").unwrap();
         assert_eq!(s.active_document, 2);
         assert_eq!(s.version, "1.0");
-        assert!(s.sidebar_visible);
+        assert!(!s.sidebar_visible);
         assert!(s.open_documents.is_empty());
     }
 

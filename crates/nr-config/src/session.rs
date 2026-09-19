@@ -82,7 +82,7 @@ impl Default for Session {
             recent_files: Vec::new(),
             open_documents: Vec::new(),
             active_document: 0,
-            sidebar_visible: true,
+            sidebar_visible: false,
             sidebar_width: 240.0,
             active_sidebar_panel: "explorer".to_string(),
             opened_folder: String::new(),

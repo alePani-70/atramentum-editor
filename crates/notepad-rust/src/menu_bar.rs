@@ -75,6 +75,16 @@ impl NotepadRustApp {
                             self.close_all_tabs();
                             ui.close_menu();
                         }
+                        if ui
+                            .add_enabled(
+                                self.opened_folder.is_some(),
+                                egui::Button::new("Close Folder"),
+                            )
+                            .clicked()
+                        {
+                            self.close_folder();
+                            ui.close_menu();
+                        }
 
                         // Recent files
                         if !self.config.session.recent_files.is_empty() {

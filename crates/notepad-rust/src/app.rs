@@ -264,7 +264,9 @@ impl NotepadRustApp {
 
         // Apply settings from config
         let font_size = config.settings.editor.font_size;
-        let sidebar_visible = config.session.sidebar_visible;
+        // The sidebar is shown automatically when a folder is open, and hidden
+        // otherwise. The persisted session value only acts as a fallback width.
+        let sidebar_visible = false;
         let sidebar_width = config.session.sidebar_width;
         let toolbar_visible = config.settings.ui.show_toolbar;
         let show_line_numbers = config.settings.editor.line_numbers;
@@ -520,6 +522,7 @@ impl NotepadRustApp {
     /// Open a specific folder as workspace
     pub fn open_folder(&mut self, path: PathBuf) {
         self.opened_folder = Some(path.clone());
+        self.sidebar_visible = true;
         self.folder_entries.clear();
         self.expanded_folders.clear();
         self.search_results.clear();
@@ -529,6 +532,19 @@ impl NotepadRustApp {
         self.expanded_folders.insert(path.clone());
         self.load_folder_entries(&path);
         self.set_status(&format!("Opened folder: {}", path.display()));
+    }
+
+    /// Close the currently opened workspace folder
+    pub fn close_folder(&mut self) {
+        self.opened_folder = None;
+        self.folder_entries.clear();
+        self.expanded_folders.clear();
+        self.search_results.clear();
+        self.folder_filter_query.clear();
+        self.folder_filter_cache.clear();
+        self.folder_filter_dirty = None;
+        self.sidebar_visible = false;
+        self.set_status("Closed folder");
     }
 
     /// Load directory entries for a given path
