@@ -21,7 +21,7 @@ Cargo workspace members
 ├── nr-config      settings / keybindings / session persistence
 ├── nr-theme       colour theme manager + 13 built-in themes
 ├── nr-search      document search/replace engine (regex + literal)
-└── nr-format      pluggable formatters (JSON, XML/HTML)
+└── nr-format      pluggable formatters (JSON, XML/HTML, TOML, CSS, Go)
 ```
 
 ### Build / test commands
@@ -38,7 +38,10 @@ cargo run -p notepad-rust
 ```
 
 Tests are embedded in each crate with `#[cfg(test)]` modules; there is no
-separate `tests/` directory.
+separate `tests/` directory. Workspace test count as of this writing: 159
+(`nr-core` 58, `notepad-rust` 26, `nr-search` 41, `nr-config` 12, `nr-theme` 5,
+`nr-format` 17 — run `cargo test --workspace 2>&1 | grep "test result:"` to
+recheck).
 
 ## 2. Core conventions
 
@@ -56,6 +59,12 @@ coordinated edits in several crates.
   non-boundaries). `Document::set_cursor_line_col`, `Document::slice`, and
   `move_vertically` floor to a boundary (via the public
   `Document::floor_char_boundary`); `move_line_up/down` do not always do so.
+- `Document::cursor_line_col()` returns a **Unicode-character** column (for
+  the status bar). `Document::cursor_line_byte_col()` returns a **byte**
+  column instead — added for `editor_view.rs`'s row geometry (`Row::start_byte`/
+  `end_byte`), which is byte-based; mixing the two units was a real bug
+  (misaligned caret/selection on non-ASCII lines) fixed by adding the second
+  accessor rather than converting the row geometry to char units.
 
 ### 2.2 Document identity
 
@@ -89,8 +98,41 @@ coordinated edits in several crates.
 
 - The entire UI is rebuilt every frame inside `NotepadRustApp::update`.
 - Anything that allocates per frame (string clones, full-document `to_string()`,
-  repeated layout) is a hot-path cost. See `code-suggestions.md` for current
-  per-frame hotspots.
+  repeated layout) is a hot-path cost. See `code-suggestions.md` for historical
+  per-frame hotspots (mostly fixed; a few are accepted, bounded costs — see
+  §6).
+- **Frame-internal ordering matters.** `editor_view.rs::editor_area` runs
+  interaction/focus handling and keyboard input *before* the render pass
+  within the same frame (not after), specifically so freshly typed/deleted
+  text and the caret render in the same frame the input was processed
+  instead of lagging one frame behind. If you add new per-frame state that
+  the render pass reads, make sure it's produced before the render pass runs,
+  not after.
+- **egui `Id`/state gotchas worth knowing before you fight them:**
+  - `ui.style()` returns `&Arc<Style>`; `(*ui.style()).clone()` clones the
+    `Arc` handle, not the `Style` — use `ui.style_mut()` (which
+    clone-on-writes via `Arc::make_mut`) instead. `Context::style()` (not
+    `Ui::style()`) returns an owned `Arc<Style>`, where `(*ctx.style()).clone()`
+    *does* work — the two are easy to confuse (see `apply_theme_style` for the
+    correct `Context` form, `markdown_preview.rs` for the correct `Ui` form).
+  - `ScrollArea::id_source(x)` resolves to `ui.make_persistent_id(x)` —
+    i.e. `ui.id().with(x)` computed on **whatever `Ui` you call `.show()`
+    on**, not on some outer/parent `Ui`. If you need to read or write a
+    `ScrollArea`'s persisted `egui::containers::scroll_area::State` from
+    outside its own closure (e.g. to drive scrolling from a keypress), call
+    `ui.make_persistent_id(x)` on the *same* `Ui` value you'll call
+    `ScrollArea::show` on, or the `Id`s won't match and the state silently
+    goes nowhere. `scroll_area::State::load`/`.store` are public.
+  - `RichText::strong()`/`.weak()` do **not** go through
+    `Visuals::override_text_color` (the mechanism `apply_theme_style` uses to
+    force every widget's text to the active theme's colour) — they resolve
+    via `Visuals::strong_text_color()`/`weak_text_color()`, which read
+    `widgets.active.fg_stroke` / are derived from `text_color()`
+    respectively. `apply_theme_style` never sets `widgets.*.fg_stroke`, so
+    `.strong()` text falls back to egui's stock per-`dark_mode` palette —
+    fine most of the time, but low-contrast on some custom light themes. See
+    `markdown_preview.rs` for the fix (set `fg_stroke` explicitly in a scoped
+    style) and §4.8 for how this was found.
 
 ### 2.6 Configuration / session persistence
 
@@ -101,6 +143,17 @@ coordinated edits in several crates.
   - `settings.toml` — `Settings` (editor, UI, theme, search, LSP, files)
   - `keybindings.toml` — `KeyBindings` map from chord string → action name
   - `session.toml` — `Session` (open docs, window geometry, sidebar state)
+- **Schema evolution for `keybindings.toml`:** once this file exists on disk,
+  loading it used to *replace* `KeyBindings` wholesale — any action added to
+  the code after a user's file was last saved would have no shortcut at all
+  for them, forever (only fresh installs got new defaults). Fixed by
+  `KeyBindings::merge_missing_defaults()`, called after every successful load:
+  it adds a default `(chord, action)` pair only when *both* the chord is free
+  and the action isn't already bound to something else, so it can never
+  clobber a user's customization. **Any new default keybinding you add to
+  `KeyBindings::with_defaults()` gets this merge for free — no extra work
+  needed**, but keep it in mind as the reason existing installs "magically"
+  pick up new shortcuts.
 
 ## 3. Crate reference
 
@@ -117,7 +170,7 @@ pub use selection::{Cursor, Direction, Selection};
 pub use transaction::{Operation, Transaction};
 ```
 
-#### `Document` (`document.rs`)
+#### `Document` (`document.rs`, ~1770 lines)
 
 Central type. Key fields:
 
@@ -164,7 +217,8 @@ Important methods:
 | `duplicate_line`, `delete_line`, `move_line_up/down` | Line transforms (single-cursor oriented). |
 | `replace_whole_text(&mut self, new_text)` | Full-buffer replace as one transaction. |
 | `move_cursor(movement, extend_selection)` | Move all cursors. |
-| `set_selections`, `primary_selection`, `cursor_line_col`, `set_cursor_line_col` | Selection API. |
+| `set_selections`, `primary_selection`, `cursor_line_col`, `set_cursor_line_col` | Selection API. Column is **Unicode characters**. |
+| `cursor_line_byte_col()` | Same idea, but the column is a **UTF-8 byte** offset from the line start — used by the row-based renderer in `editor_view.rs`, not by the status bar. |
 | `undo`, `redo`, `can_undo`, `can_redo` | Undo/redo. |
 | `is_modified`, `mark_saved`, `mark_modified`, `revision` | Dirty tracking based on `History::current_revision()` vs `last_saved_rev`. `mark_modified` flags the doc dirty without a content change (e.g. encoding switch). |
 | `word_range_at(pos)` | `(start, end)` of word at byte offset. |
@@ -232,7 +286,8 @@ pub enum Encoding {
 pub enum LineEnding { Lf, Crlf, Cr }
 ```
 
-- `detect(text)` counts `\r\n`, `\n`, `\r` occurrences and picks the most common.
+- `detect(text)` counts `\r\n`, `\n`, `\r` occurrences (first 64KB only) and
+  picks the most common.
 - `as_str()` returns `"\n"`, `"\r\n"`, `"\r"`.
 - Internal rope storage is always normalised to `\n`; the original line ending
   is stored on `Document::line_ending` and applied at save time.
@@ -267,7 +322,9 @@ pub enum LineEnding { Lf, Crlf, Cr }
 The **Language menu** in the GUI lowercases the display name (e.g. `"C++"` →
 `"c++"`); the highlighter tables accept both spellings where they differ
 (`"c++"` and `"cpp"`, `"c#"` and `"c_sharp"`). The open-file path already maps
-`.cpp` to `"cpp"`.
+`.cpp` to `"cpp"`. `language_id == "markdown"` is also the gate for the
+Markdown preview feature (§4.8) — menu/toolbar/shortcut are disabled for any
+other language.
 
 ### 3.2 `nr-search` — search engine
 
@@ -308,7 +365,7 @@ Notes:
 - Backward **case-sensitive** literal search scans right-to-left with
   `rmatch_indices`. The case-insensitive backward path still scans forward
   from 0 (no reverse case-fold matcher), and `byte_offset_to_line_col` is
-  O(offset) per `find_next` call — see `next-steps.md` (#19).
+  O(offset) per `find_next` call — accepted, bounded costs (§6).
 
 ### 3.3 `nr-format` — pluggable formatters
 
@@ -327,19 +384,21 @@ pub trait Formatter: Send + Sync {
 pub struct FormatRegistry { ... }
 ```
 
-- `FormatRegistry::with_builtins()` registers `JsonFormatter` (`json`) and
-  `XmlFormatter` (`xml`, `html`).
-- `FormatRegistry::get_for_language(language_id)` returns the first matching
-  formatter.
+`FormatRegistry::with_builtins()` (`lib.rs`) registers, in order:
 
-JSON formatter parses with `serde_json::Value` (with the `preserve_order`
-feature enabled, so **object key order is preserved**) and pretty-prints.
+| Formatter | `language_ids()` | Implementation |
+|---|---|---|
+| `JsonFormatter` | `json` | `serde_json::Value` with `preserve_order` (object key order preserved), pretty-print. |
+| `XmlFormatter` | `xml`, `html` | Hand-written streaming tokenizer + renderer; re-indents, keeps small inline/mixed content on one line, treats `<script>`/`<style>` as opaque raw text, tracks an open-tag stack so mismatched/unexpected closing tags return `FormatError::ParseError`. |
+| `TomlFormatter` | `toml` | Thin wrapper over the `taplo` crate; surfaces parse errors, honors `use_tabs`/`indent_size` (clamped 1–8). |
+| `CssFormatter` | `css` | Hand-written, operates on `Vec<char>` (not byte slices) so it's immune to the UTF-8-boundary panic class this codebase has hit before in other places. Every loop provably advances its index (no infinite-loop risk on unterminated comments/strings/unbalanced braces). Doesn't support native CSS nesting (`.a { &:hover {...} }`) — only at-rule nesting (`@media` etc.) — documented in its own doc comment. |
+| `GoFormatter` | `go` | Shells out to `gofmt` on PATH. **Bounded**: `format()` writes stdin, drops it (EOF), then polls the child with `Child::try_wait()` against a 10-second deadline (`wait_with_timeout` in `go.rs`), reading stdout/stderr concurrently on background threads so a full pipe buffer can't deadlock the wait loop. If `gofmt` doesn't exit in time it's killed and a `FormatError::ParseError` is returned — this exists specifically so a hung/misbehaving `gofmt` can't freeze the UI thread (`format_document` in `app.rs` calls formatters synchronously). If `gofmt` isn't on PATH, `format()` returns a "install the Go toolchain" error instead of failing silently. |
 
-XML/HTML formatter is a streaming tokenizer + renderer that re-indents elements,
-keeps inline/mixed content on one line when small enough, treats `<script>` and
-`<style>` as opaque raw text, and recognises HTML void elements. The renderer
-tracks open tag names on a stack: mismatched or unexpected closing tags and
-unclosed elements at EOF return `FormatError::ParseError`.
+`FormatRegistry::get_for_language(language_id)` returns the first matching
+formatter. `app.rs::format_document` clones the whole document text per call
+(a deliberate, user-triggered action bound to Alt+Shift+F, not a per-frame or
+per-keystroke path) and shows both a status-bar message and a toast overlay
+(§4.9) with the result.
 
 ### 3.4 `nr-theme` — theme engine
 
@@ -385,6 +444,14 @@ Colour accessors (`Theme`):
 
 `hex_to_color32` supports `#RGB`, `#RRGGBB`, and `#RRGGBBAA` and is memoized
 with a thread-local cache.
+
+**Caveat (see §2.5):** these accessors feed `apply_theme_style`'s
+`override_text_color`, which most widgets respect — but `RichText::strong()`/
+`.weak()` do not. Any new UI that leans on `.strong()`/`.weak()` for emphasis
+should double-check contrast against a light theme, or set
+`visuals.widgets.active.fg_stroke`/`.noninteractive.fg_stroke` explicitly in
+a scoped style the way `markdown_preview.rs` does.
+
 ### 3.5 `nr-config` — configuration persistence
 
 Public types (`src/lib.rs`):
@@ -443,17 +510,30 @@ DocumentState {
 WindowState { width, height, pos_x, pos_y, maximized }
 ```
 
+`session.sidebar_visible` defaults to `false` and is largely vestigial now —
+the GUI no longer restores it into `self.sidebar_visible` at startup (see
+§4.2); the sidebar auto-shows when a folder is opened and auto-hides on
+`close_folder()`. It's still written on exit, harmlessly unused on read.
+
 `KeyBindings` (`keybindings.rs`):
 
-- Maps a canonical chord string (e.g. `"Ctrl+Shift+S"`) to an action name
-  (e.g. `"SaveAs"`).
-- `KeyChord::parse` normalises case and modifier order.
+- Maps a canonical chord string (e.g. `"Ctrl+Shift+S"`) to an `Action` enum
+  variant (e.g. `Action::SaveAs`).
+- `KeyChord::parse` normalises case and modifier order; `.format()` produces
+  the canonical string back.
 - Default bindings are defined in `KeyBindings::with_defaults()`.
+- `KeyBindings::merge_missing_defaults()` — see §2.6. Called by
+  `load_keybindings` in `lib.rs` right after a successful parse, **not**
+  called on the `with_defaults()` fresh-install path (nothing to merge
+  there).
 - **Caveat:** only *global* shortcuts (File/Edit/Search/View actions) are
   resolved through `KeyBindings::get_action` (see `app_actions.rs`);
   editing keys handled inside `editor_view.rs::handle_editor_input` (arrows,
   selection, word moves, Enter/Tab, etc.) remain hardcoded, so
-  `keybindings.toml` cannot remap those.
+  `keybindings.toml` cannot remap those. The Markdown-preview's own
+  PageUp/PageDown handling (§4.8) is a third, independent input path with
+  the same hardcoding property, by design — it must never call into
+  `handle_editor_input`, which assumes an editable document with a cursor.
 
 ## 4. GUI crate (`notepad-rust`)
 
@@ -463,15 +543,21 @@ WindowState { width, height, pos_x, pos_y, maximized }
 - `check_vc_runtime()` tries to load `vcruntime140.dll`; if missing it shows a
   `MessageBoxA` and exits.
 - Loads `ConfigManager`, restores window geometry from `session.window`
-  (including the maximized state), and runs `eframe::run_native` with
+  (including the maximized state), sets the window/taskbar icon from the
+  embedded `assets/app_icon.png` (`eframe::icon_data::from_png_bytes` +
+  `ViewportBuilder::with_icon`), and runs `eframe::run_native` with
   `NotepadRustApp::new`.
+- `build.rs` separately compiles `assets/app_icon.ico` into the Windows `.exe`
+  resource via `winres` (`#[cfg(windows)]`), so the taskbar/Explorer icon
+  isn't the generic default — this is independent of the PNG loaded above,
+  which only sets the in-app viewport/title-bar icon.
 - CLI args go through `parse_cli_args`: `-h`/`--help` and `-V`/`--version`
   print and exit, unknown `--flags` are ignored, everything after `--` is
   treated as a file path.
 
-### 4.2 Central state (`app.rs`)
+### 4.2 Central state (`app.rs`, ~2075 lines)
 
-`NotepadRustApp` (≈60 fields) implements `eframe::App`.
+`NotepadRustApp` (~70 fields) implements `eframe::App`.
 
 Key field groups:
 
@@ -492,12 +578,19 @@ find_visible, find_query, replace_query,
 find_history, find_history_index,
 find_case_sensitive, find_origin, find_bar_just_shown,
 
-// Sidebar
+// Sidebar (see §4.2.1 below — visibility is folder-driven, not restored)
 sidebar_visible, sidebar_panel, sidebar_width,
 opened_folder, folder_entries, expanded_folders,
 folder_filter_query, folder_filter_cache,
 folder_filter_dirty,          // 200 ms debounce for the filter tree walk
 search_results, search_extensions, find_in_files_visible,
+
+// Markdown preview (§4.8) — transient, never persisted
+markdown_preview_visible: bool,
+markdown_cache: egui_commonmark::CommonMarkCache,
+
+// Toast overlay (§4.9) — transient
+toast: Option<Toast>,
 
 // State machines for close / reload / quit
 close_confirm_visible, close_confirm_doc,
@@ -526,19 +619,35 @@ word_wrap, highlight_current_line, font_size,
 3. Restore `session.open_documents` via `open_file_path`; close the initial
    untitled doc if anything was restored; restore `active_document` index.
 4. Open CLI files.
-5. Restore sidebar folder if any.
+5. Restore sidebar folder if any (this — not the session flag — is what makes
+   the sidebar visible on a restart with a previously-open folder; see
+   §4.2.1).
+
+#### 4.2.1 Sidebar visibility
+
+`sidebar_visible` starts hardcoded `false` in `new()` regardless of
+`session.sidebar_visible` (§3.5). It's driven by folder state instead:
+`open_folder()` sets it `true`; `close_folder()` (File → Close Folder, only
+enabled when a folder is open) sets it `false` and clears
+`opened_folder`/`folder_entries`/`expanded_folders`/`search_results`/the
+folder filter cache. `Ctrl+Shift+L` / View → Sidebar still toggle it manually
+at any time, independent of folder state, for the Search/Outline panels. If
+you're chasing a "why is the sidebar hidden/shown" bug, look here first, not
+at session restore.
 
 ### 4.3 `update()` flow per frame
 
 `NotepadRustApp::update(ctx, frame)` runs this order every frame:
 
-1. `self.update(ctx, frame)` — logic pass (`app.rs` line ~1339):
+1. `self.update(ctx, frame)` — logic pass (`app.rs`, `fn update(&mut self,
+   ctx: &egui::Context, _frame: &mut eframe::Frame)`):
    - Intercept window close → save-prompt chain.
    - External file polling (1-second throttle + on-focus regain).
    - Decay status message timeout.
    - Global keyboard shortcuts are dispatched through the configured
-     `KeyBindings` map (defaults include Ctrl+N/O/S/W/F/H/G, Ctrl+Shift+O/S/F/L,
-     F3/Shift+F3, Ctrl++/Ctrl+-/Ctrl+0, and more; see `keybindings.rs`).
+     `KeyBindings` map (defaults include Ctrl+N/O/S/W/F/H/G,
+     Ctrl+Shift+O/S/F/L/V, F3/Shift+F3, Ctrl++/Ctrl+-/Ctrl+0, and more; see
+     `keybindings.rs`).
    - Drag-and-drop file handling.
 2. Track window geometry (size, position, maximized) into
    `config.session.window`.
@@ -553,10 +662,15 @@ word_wrap, highlight_current_line, font_size,
    - preferences dialog
    - close-confirm dialog
    - reload dialog
-7. Sidebar `SidePanel::left` (resizable 150–400 px) → `sidebar_content`.
+7. Sidebar `SidePanel::left` (resizable 150–400 px) → `sidebar_content`, if
+   `sidebar_visible` (§4.2.1).
 8. Status bar bottom panel (26 px) → `status_bar_content`.
 9. Tab bar top panel (30 px) → `tab_bar_content`.
-10. `CentralPanel` → `editor_area`.
+10. `CentralPanel` → `editor_area` — either the normal editor, or the
+    Markdown preview (§4.8), decided by a guard at the very top of
+    `editor_area`.
+11. `render_toast(ctx)` (§4.9) — drawn last, on top of everything, via
+    `egui::Order::Foreground`.
 
 `on_exit` serialises open file-backed docs, the active doc index (computed
 among path-backed tabs only, matching the filtered `open_documents` list), the
@@ -567,14 +681,15 @@ into `config.settings`, sidebar state, and calls `config.save()`.
 
 | File | Responsibilities |
 |------|------------------|
-| `app.rs` | `NotepadRustApp` struct & constructor; document lifecycle (`new_document`, `open_file`, `save_file`, `save_as_file`, `save_all_files`, `close_tab`/`force_close_tab`, `close_all_tabs`); atomic file writes; close/reload confirm state machines; find/replace engine glue (`find_next_from`, `replace_current`, `replace_all`); `format_document`; logic `update()`; global shortcuts; theme application; status messages. |
-| `menu_bar.rs` | Top menu bar (File/Edit/Search/View/Encoding/Language/Settings/Help); clipboard cut/copy/paste via `arboard`; recent-files menu; theme submenu; encoding/language submenus. |
-| `app_toolbars.rs` | Toolbar icon buttons; find/replace bar UI; find-in-files dialog; go-to-line dialog; about dialog; preferences dialog. |
-| `editor_view.rs` | Tab bar rendering (hover tooltip with full path; context menu: Close / Close Others / Close All / Copy Path / Explore Folder, the last two disabled for unsaved docs); `editor_area` (gutter, visible-line rendering, selection/cursor painting); click/drag/double-click handling; `handle_editor_input` for all editing keystrokes. |
+| `app.rs` | `NotepadRustApp` struct & constructor; document lifecycle (`new_document`, `open_file`, `save_file`, `save_as_file`, `save_all_files`, `close_tab`/`force_close_tab`, `close_all_tabs`); folder/workspace lifecycle (`open_folder`, `close_folder`); atomic file writes; close/reload confirm state machines; find/replace engine glue (`find_next_from`, `replace_current`, `replace_all`); `format_document`; toast overlay (`show_toast`/`render_toast`); logic `update()`; global shortcuts; theme application; status messages. |
+| `menu_bar.rs` | Top menu bar (File/Edit/Search/View/Encoding/Language/Settings/Help); clipboard cut/copy/paste via `arboard`; recent-files menu; theme submenu; encoding/language submenus; View menu's Markdown Preview checkbox (disabled for non-Markdown docs). |
+| `app_toolbars.rs` | Toolbar icon buttons, including the Markdown Preview icon button (disabled for non-Markdown docs, same `ImageButton`/`add_enabled` pattern as Undo/Redo); find/replace bar UI; find-in-files dialog; go-to-line dialog; about dialog; preferences dialog. |
+| `editor_view.rs` | Tab bar rendering (hover tooltip with full path; context menu: Close / Close Others / Close All / Copy Path / Explore Folder, the last two disabled for unsaved docs); `editor_area` (gutter, visible-line rendering, selection/cursor painting) — starts with the Markdown-preview guard, then falls through to the normal editor unchanged; click/drag/double-click handling; `handle_editor_input` for all editing keystrokes. |
+| `markdown_preview.rs` | Read-only rendered Markdown view (§4.8): `render_markdown_preview`, the `egui_commonmark` integration, scoped font/contrast style overrides, PageUp/PageDown handling, and `normalize_fence_languages` (code-fence language-name → extension rewriting, pure function, unit tested). |
 | `sidebar.rs` | Sidebar panel switcher; explorer tree; open-documents list; find-in-files results; outline placeholder. |
 | `status_bar.rs` | Status bar with line/column, selection count, encoding, language, line ending, indent, file size, theme cycler, status message. |
-| `syntax_highlighter.rs` | Per-line tokenizer + nested per-language token cache; `render_line`; keyword/type tables per language (rust, java, c-family, js/ts, python, go, php, css, toml, json, yaml, sql, prolog, …). |
-| `icons.rs` | Decodes embedded PNGs into egui textures at startup. |
+| `syntax_highlighter.rs` | Per-line tokenizer + nested per-language token cache; `render_line`; keyword/type tables per language (rust, java, c-family, js/ts, python, go, php, css, toml, json, yaml, sql, prolog, …). Unrelated to `markdown_preview.rs`'s rendering — that's a completely separate code path (egui_commonmark's own layout, not this tokenizer) used only while previewing. |
+| `icons.rs` | Decodes embedded PNGs into egui textures at startup, including `icon_preview.png` (a hand-generated 24×24 Fluent-style "eye" icon matching the existing icon set's palette — `#0078D4` accent / `#C7E0F4` light fill — see `icons/README.md`). |
 | `main.rs` | Entry point + VC runtime check; sets the window/taskbar icon from `assets/app_icon.png`. |
 | `build.rs` | Embeds the Windows executable icon (`assets/app_icon.ico`) using `winres`. |
 
@@ -604,7 +719,10 @@ into `config.settings`, sidebar state, and calls `config.save()`.
 
 - The editor region claims focus when no other widget has it and reclaims it
   after navigation keys.
-- `handle_editor_input` only runs when the editor has egui focus.
+- `handle_editor_input` only runs when the editor has egui focus, **and never
+  runs at all while the Markdown preview is showing** (the preview's early
+  return in `editor_area` happens before the editor's interaction/focus code
+  runs — see §4.8).
 - Global shortcuts in `app.rs::update` deliberately run even when an input box
   has focus (the code comments explain this choice), which can conflict with
   typing shortcuts such as Ctrl+A inside the find bar.
@@ -614,7 +732,9 @@ into `config.settings`, sidebar state, and calls `config.save()`.
 - `editor_area` builds/caches a `SyntaxHighlighter` only when the theme name
   changes.
 - It `take()`s the highlighter for the frame (borrow-checker workaround inside
-  the `ScrollArea` closure).
+  the `ScrollArea` closure) — this only happens on the normal-editor path;
+  while previewing, the highlighter is never touched (no take/no put-back),
+  since the preview's early return happens before this code runs.
 - `render_line` is called for every visible line; tokenisation is strictly
   **per-line with no cross-line state**, so block comments and unterminated
   strings are only coloured on the line where they start (known limitation,
@@ -631,6 +751,146 @@ into `config.settings`, sidebar state, and calls `config.save()`.
 - The number lexer handles `0x`/`0b`/`0o` radices, `_` separators, and one
   fractional part; it stops at non-numeric letters (`123abc` → `123` + `abc`).
 
+### 4.8 Markdown preview ("read mode")
+
+A toggleable, read-only rendered view of the active document, gated to
+`language_id == "markdown"`. Entry points: View menu checkbox, toolbar eye
+icon, **Ctrl+Shift+V** (matches VS Code's own Markdown-preview shortcut) —
+all three call `NotepadRustApp::toggle_markdown_preview()`. Design doc:
+`.claude/plans/generic-wibbling-micali.md` (Windows path
+`C:\Users\apani\.claude\plans\`) has the original rationale in full; this
+section is the condensed, kept-current version.
+
+**Toggle mechanism** (`app.rs`):
+
+```rust
+fn should_show_markdown_preview(&self) -> bool {
+    self.markdown_preview_visible
+        && self.active_document().and_then(|d| d.language_id.as_deref()) == Some("markdown")
+}
+
+pub fn toggle_markdown_preview(&mut self) {
+    if self.active_document().and_then(|d| d.language_id.as_deref()) == Some("markdown") {
+        self.markdown_preview_visible = !self.markdown_preview_visible;
+    }
+}
+```
+
+`markdown_preview_visible` is a single app-wide flag, not per-tab: switching
+to a non-Markdown tab falls back to the normal editor automatically (the
+`language_id` check), and switching back to a Markdown tab resumes the
+preview. It's transient — never written to `settings.toml`/`session.toml` —
+so every launch starts in normal-editor mode.
+
+**Full-swap guard** (`editor_view.rs::editor_area`, first statement in the
+function, before its pre-existing `if let Some(doc_id) = self.active_doc`
+body):
+
+```rust
+if self.should_show_markdown_preview() {
+    if let Some(doc_id) = self.active_doc {
+        self.render_markdown_preview(ui, doc_id);
+        return;
+    }
+}
+if let Some(doc_id) = self.active_doc {
+    // ...unmodified normal editor...
+```
+
+When the guard is false, this falls straight through to the unmodified
+editor. When true, it returns before any editing/rendering/focus/highlighter
+code runs — `handle_editor_input` (§4.6), the syntax highlighter take/put-back
+(§4.7), and PageUp/PageDown's cursor-based paging are all completely
+inert while previewing. There is no frame where both paths run.
+
+**Rendering** (`markdown_preview.rs`): built on
+[`egui_commonmark`](https://github.com/lampsitter/egui_commonmark) **pinned
+to 0.10.2** — the last release built against `egui 0.24`/`egui_extras 0.24`
+(this project's exact egui version; anything newer needs a newer egui).
+Wraps `pulldown-cmark` (CommonMark + GFM tables/tasklists/strikethrough).
+`default-features = false` (no `load-images`/`fetch` — a text editor
+previewing an arbitrary file shouldn't silently read local images off disk or
+make network requests for remote ones without being asked), plus
+`better_syntax_highlighting` (pulls in `syntect`) — enabled not for the
+cosmetic coloring but because it's required for correct **sizing** (next
+paragraph). `CommonMarkViewer::show()` is used, not `show_scrollable()` — the
+latter is the crate's own performance-oriented, viewport-culled renderer, but
+it's marked `#[doc(hidden)] // Buggy in scenarios more complex than the
+example application` by its own author. Plain `.show()` re-parses +
+re-lays-out on every frame it's called, which is fine for realistic Markdown
+file sizes (KBs) and is literally what the crate's own docs recommend for
+non-static content.
+
+Three non-obvious bugs were found and fixed here — worth knowing about
+before touching this file again:
+
+1. **Low-contrast headings/bold text on light themes.** `RichText::strong()`
+   bypasses `override_text_color` (§2.5/§3.4). Fixed by setting
+   `visuals.widgets.active.fg_stroke` / `.noninteractive.fg_stroke` to
+   `theme.editor_fg_color()` inside `render_markdown_preview`'s own
+   `ui.scope()`, so it can't affect any other panel.
+2. **Code blocks never respond to zoom.** Without
+   `better_syntax_highlighting`, `egui_commonmark` delegates code-block text
+   to `egui_extras::syntax_highlighting`, which hardcodes `FontId::monospace
+   (10.0)`/`(12.0)` — ignoring `ui.style()` entirely. The `syntect`-enabled
+   path *does* read `TextStyle::Monospace.resolve(ui.style())` correctly,
+   which is why the feature is enabled (see above) even though coloring
+   itself wasn't requested.
+3. **Fenced code blocks still don't zoom/colour even with syntect enabled,
+   for ordinary fences like ` ```rust `.** `egui_commonmark` looks up the
+   syntax via `SyntaxSet::find_syntax_by_extension`, which only matches file
+   extensions (`"rs"`) — not language names. Syntect ships
+   `find_syntax_by_token` specifically for "a short token given by the user"
+   (its own doc comment names GFM code fences as the motivating case), but
+   the crate doesn't use it. Worked around in `normalize_fence_languages()`
+   (`markdown_preview.rs`), which rewrites recognized language names to their
+   extension (`rust`→`rs`, `python`→`py`, `javascript`→`js`, `typescript`→`ts`,
+   `csharp`/`c#`→`cs`, `c++`/`cplusplus`→`cpp`, `ruby`→`rb`, `golang`→`go`,
+   `bash`/`shell`→`sh`, `kotlin`→`kt`) on a throwaway clone of the document
+   text before handing it to the renderer — the real document is never
+   touched. It's a small hand-rolled fence-state tracker (open/close, 3+
+   backtick-or-tilde run, <4-space indent per CommonMark), covered by 7 unit
+   tests in the same file (including "don't rewrite something that merely
+   *looks* like a fence inside an already-open block" and the
+   ` ```rust,ignore ` doc-test convention). Add new language mappings to the
+   `mapped_lang` match arm as needed — it's a pure, easily-tested function.
+
+**Text/heading sizing**: reuses `self.font_size` (the same value the editor's
+own Zoom In/Out/Reset already control — Ctrl+=/Ctrl+-/Ctrl+0) rather than
+adding separate preview-only zoom controls, applied via `ui.style_mut()`
+inside a `ui.scope()` (clone-on-write, scoped to the preview's child `Ui`
+only — see the `Ui::style()` vs `Ui::style_mut()` gotcha in §2.5).
+
+**PageUp/PageDown**: reads `ctx.input(...)` for these two keys once per frame
+and, if pressed, directly loads/mutates/stores the preview's own
+`egui::containers::scroll_area::State` (see the `Id`-matching gotcha in
+§2.5) rather than using `ui.scroll_with_delta` — the latter is silently a
+no-op unless the mouse is hovering the scroll area, which a keyboard-driven
+page command can't assume.
+
+**Deliberately out of scope** (documented as a conscious choice — revisit if
+asked for): clickable relative links to open another local `.md` file in a
+new tab (links open in the OS default browser via egui's normal
+`hyperlink_to`, same as any external `http(s)://` link); live-updating the
+preview while the underlying document is being edited elsewhere (not
+possible today anyway — editing is fully disabled while previewing, by
+design, per §4.6); a side-by-side split view (full-swap only, a deliberate
+choice over VS Code's split-preview model, confirmed with the user during
+planning).
+
+### 4.9 Toast notifications
+
+A transient, auto-fading overlay (`app.rs`: `ToastKind`, `Toast`,
+`show_toast`, `render_toast`) shown alongside — not instead of — the
+existing status-bar message. Currently only used by `format_document` (one
+toast per format outcome: success/no-op/no-formatter/error). `render_toast`
+runs last in the frame (§4.3, step 11) via `egui::Area` at
+`Align2::CENTER_TOP`, `egui::Order::Foreground`; holds ~2s then fades over
+~0.4s (`Color32::linear_multiply(opacity)`, since egui 0.24 has no
+`Ui::set_opacity`), requesting a repaint every 50ms while visible so the fade
+animates. To add a new toast call site: `self.show_toast("message",
+ToastKind::Success | Info | Warning | Error)`.
+
 ## 5. Where to change what
 
 | If you want to… | Start in these files |
@@ -641,23 +901,22 @@ into `config.settings`, sidebar state, and calls `config.save()`.
 | Change language detection | `nr-core/src/document.rs` (`detect_language_id`) |
 | Change line-ending handling | `nr-core/src/line_ending.rs` |
 | Add a search option or fix search logic | `nr-search/src/lib.rs` |
-| Add a formatter for a new language | `nr-format/src/lib.rs`, plus implement `Formatter` |
+| Add a formatter for a new language | `nr-format/src/lib.rs`, plus implement `Formatter` (see `css.rs`/`toml.rs`/`go.rs` for three different implementation styles — hand-rolled, wrapped-crate, shelled-out-with-timeout) |
 | Add / remove a theme | `crates/nr-theme/assets/themes/*.toml` (embedded via `include_str!` in `builtin_themes.rs`) |
 | Add a new settings field | `nr-config/src/settings.rs` + load/save in `lib.rs` |
-| Add a keyboard shortcut | currently hardcoded in `notepad-rust/src/app.rs` and `editor_view.rs` |
+| Add a keyboard shortcut | `Action` enum + `with_defaults()` in `nr-config/src/keybindings.rs`, dispatch arm in `notepad-rust/src/app_actions.rs::dispatch_action` — editor-internal keys are hardcoded in `notepad-rust/src/editor_view.rs::handle_editor_input` instead |
 | Change the main menu | `notepad-rust/src/menu_bar.rs` |
 | Change find/replace UI or preferences dialog | `notepad-rust/src/app_toolbars.rs` |
 | Change editor rendering, scrolling, clicks | `notepad-rust/src/editor_view.rs` |
-| Change sidebar behaviour | `notepad-rust/src/sidebar.rs` |
+| Change or extend the Markdown preview | `notepad-rust/src/markdown_preview.rs` (§4.8) — do not touch `editor_view.rs` beyond its one guard clause |
+| Change sidebar behaviour | `notepad-rust/src/sidebar.rs`; sidebar *visibility* specifically is folder-driven, see §4.2.1 |
 | Change status-bar contents | `notepad-rust/src/status_bar.rs` |
 | Change syntax highlighting colours or token types | `nr-theme/src/theme.rs` + `notepad-rust/src/syntax_highlighter.rs` |
+| Add/change a toast notification | `notepad-rust/src/app.rs` (§4.9), call `self.show_toast(...)` |
 | Change window geometry / session restore | `notepad-rust/src/main.rs` + `nr-config/src/session.rs` |
+| Change the app/window icon | `notepad-rust/assets/app_icon.{png,ico}` + `main.rs`/`build.rs`; toolbar icons live in `icons/*.png` + `notepad-rust/src/icons.rs` (see `icons/README.md` for the Fluent-style palette to match) |
 
 ## 6. Known limitations
-
-All 55 findings from the 2026 review pass in **`code-suggestions.md`** are
-resolved. What remains (see **`next-steps.md`** for the full continuation
-notes and the manual-verification checklist):
 
 - **Per-line syntax highlighter** — block comments and unterminated strings
   are only coloured on the line where they start; adding cross-line state is a
@@ -668,9 +927,19 @@ notes and the manual-verification checklist):
 - The minimap feature was removed; no minimap setting or View-menu item remains.
 - **Editor-internal keys are hardcoded** in
   `editor_view.rs::handle_editor_input`; `keybindings.toml` only remaps the
-  global actions dispatched via `app_actions.rs`.
+  global actions dispatched via `app_actions.rs`. The Markdown preview's
+  PageUp/PageDown handling is a separate, independent hardcoded path (§4.8).
 - **Find-in-files runs on the UI thread** (results capped at 1000 matches);
   large-project searches can still block briefly.
+- **Markdown preview**: no image rendering, no clickable relative links to
+  other local files, no live-preview-while-editing, no side-by-side split
+  view — all deliberate v1 scope cuts, see §4.8's "Deliberately out of
+  scope". `egui_commonmark` is pinned to 0.10.2 for egui 0.24 compatibility;
+  don't bump it without also bumping `egui`/`eframe`/`egui_extras` in lockstep
+  across the whole workspace.
 
-Always read `code-suggestions.md` before starting a non-trivial change; it
-contains exact file/line references and suggested fixes.
+Always read `code-suggestions.md` before starting a non-trivial change to
+pre-Markdown-preview-era code; it contains exact file/line references and
+fix history for the review pass that predates this feature. For the
+Markdown preview specifically, this document (§4.8) is the primary source —
+`code-suggestions.md` predates it entirely.
