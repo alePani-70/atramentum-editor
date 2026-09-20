@@ -269,6 +269,17 @@ impl NotepadRustApp {
                         toggle(ui, "Line Numbers", &mut self.show_line_numbers);
 
                         ui.separator();
+                        let is_markdown = self.active_document().and_then(|d| d.language_id.as_deref())
+                            == Some("markdown");
+                        ui.add_enabled_ui(is_markdown, |ui| {
+                            toggle(
+                                ui,
+                                "Markdown Preview      Ctrl+Shift+V",
+                                &mut self.markdown_preview_visible,
+                            );
+                        });
+
+                        ui.separator();
                         if ui.button("Zoom In               Ctrl++").clicked() {
                             self.font_size = (self.font_size + 1.0).min(72.0);
                             ui.close_menu();

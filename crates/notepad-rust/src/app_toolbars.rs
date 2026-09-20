@@ -134,6 +134,25 @@ impl NotepadRustApp {
             {
                 self.font_size = (self.font_size - 1.0).max(6.0);
             }
+
+            // Markdown preview toggle (only enabled for .md documents) —
+            // same compact icon-button shape as Undo/Redo above, including
+            // their enabled/disabled pattern.
+            ui.separator();
+            let is_markdown = self.active_document().and_then(|d| d.language_id.as_deref())
+                == Some("markdown");
+            let preview_response = if let Some(tex) = self.icons.as_ref().map(|i| &i.preview) {
+                let img = egui::Image::new((tex.id(), icon_size)).fit_to_exact_size(icon_size);
+                ui.add_enabled(is_markdown, egui::ImageButton::new(img))
+            } else {
+                ui.add_enabled(is_markdown, egui::Button::new("MD").shortcut_text("Ctrl+Shift+V"))
+            };
+            if preview_response
+                .on_hover_text("Toggle Markdown Preview (Ctrl+Shift+V)")
+                .clicked()
+            {
+                self.toggle_markdown_preview();
+            }
         });
     }
 

@@ -19,6 +19,7 @@ pub struct Icons {
     pub find: TextureHandle,
     pub zoom_in: TextureHandle,
     pub zoom_out: TextureHandle,
+    pub preview: TextureHandle,
 }
 
 impl Icons {
@@ -80,6 +81,11 @@ impl Icons {
                 ctx,
                 "icon_zoom_out",
                 include_bytes!("../../../icons/icon_zoom_out.png"),
+            ),
+            preview: load_icon(
+                ctx,
+                "icon_preview",
+                include_bytes!("../../../icons/icon_preview.png"),
             ),
         }
     }

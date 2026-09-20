@@ -114,6 +114,7 @@ impl NotepadRustApp {
                 self.config.save();
             }
             Action::ToggleLineNumbers => self.show_line_numbers = !self.show_line_numbers,
+            Action::TogglePreview => self.toggle_markdown_preview(),
             Action::ZoomIn => self.font_size = (self.font_size + 1.0).min(72.0),
             Action::ZoomOut => self.font_size = (self.font_size - 1.0).max(6.0),
             Action::ZoomReset => self.font_size = self.config.settings.editor.font_size,
