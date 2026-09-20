@@ -115,6 +115,7 @@ pub enum Action {
     ToggleStatusBar,
     ToggleWordWrap,
     ToggleLineNumbers,
+    TogglePreview,
     ZoomIn,
     ZoomOut,
     ZoomReset,
@@ -195,6 +196,7 @@ impl Action {
             Action::ToggleStatusBar => "Toggle Status Bar",
             Action::ToggleWordWrap => "Toggle Word Wrap",
             Action::ToggleLineNumbers => "Toggle Line Numbers",
+            Action::TogglePreview => "Toggle Markdown Preview",
             Action::ZoomIn => "Zoom In",
             Action::ZoomOut => "Zoom Out",
             Action::ZoomReset => "Reset Zoom",
@@ -276,6 +278,7 @@ impl KeyBindings {
 
         // View
         bindings.insert("Ctrl+Shift+L".to_string(), Action::ToggleSidebar);
+        bindings.insert("Ctrl+Shift+V".to_string(), Action::TogglePreview);
         bindings.insert("Ctrl+=".to_string(), Action::ZoomIn);
         bindings.insert("Ctrl++".to_string(), Action::ZoomIn);
         bindings.insert("Ctrl+-".to_string(), Action::ZoomOut);
@@ -288,6 +291,27 @@ impl KeyBindings {
         bindings.insert("Alt+Down".to_string(), Action::MoveLineDown);
 
         Self { bindings }
+    }
+
+    /// Add default bindings for any action the loaded config doesn't bind
+    /// to any key yet, without disturbing anything the user already has.
+    ///
+    /// A `keybindings.toml` saved by an older version of the app has no
+    /// entry for actions introduced since — this fills those in from
+    /// `with_defaults()` so a new action's shortcut works immediately for
+    /// existing installs, instead of only for a fresh config. A default is
+    /// only added when both its chord is free (not already claimed by some
+    /// other action) and its action isn't already bound to a different
+    /// chord (i.e. the user hasn't customized it away) — so this can never
+    /// override an explicit user choice.
+    pub fn merge_missing_defaults(&mut self) {
+        for (chord, action) in KeyBindings::with_defaults().bindings {
+            let chord_taken = self.bindings.contains_key(&chord);
+            let action_bound = self.bindings.values().any(|a| *a == action);
+            if !chord_taken && !action_bound {
+                self.bindings.insert(chord, action);
+            }
+        }
     }
 
     /// Look up an action for a key chord. The chord string is normalized
@@ -352,5 +376,45 @@ mod tests {
         assert_eq!(kb.get_action("ctrl+s"), Some(&Action::Save));
         assert_eq!(kb.get_action("shift+ctrl+s"), Some(&Action::SaveAs));
         assert_eq!(kb.get_action("Ctrl++"), Some(&Action::ZoomIn));
+    }
+
+    #[test]
+    fn merge_missing_defaults_adds_unbound_action() {
+        // Simulates a keybindings.toml saved by an older build: it has no
+        // entry at all for an action introduced since (here, TogglePreview
+        // stands in for "some action added after this file was written").
+        let mut kb = KeyBindings {
+            bindings: HashMap::new(),
+        };
+        kb.bindings.insert("Ctrl+S".to_string(), Action::Save);
+        kb.merge_missing_defaults();
+        assert_eq!(kb.get_action("Ctrl+Shift+V"), Some(&Action::TogglePreview));
+        // Existing binding is untouched.
+        assert_eq!(kb.get_action("Ctrl+S"), Some(&Action::Save));
+    }
+
+    #[test]
+    fn merge_missing_defaults_respects_user_customization() {
+        // User rebound TogglePreview's action to a different chord, and
+        // separately bound the default chord to something else entirely.
+        // Neither customization should be overwritten by the merge.
+        let mut kb = KeyBindings {
+            bindings: HashMap::new(),
+        };
+        kb.bindings
+            .insert("Ctrl+Alt+P".to_string(), Action::TogglePreview);
+        kb.bindings
+            .insert("Ctrl+Shift+V".to_string(), Action::ShowCommandPalette);
+        kb.merge_missing_defaults();
+        assert_eq!(
+            kb.get_action("Ctrl+Alt+P"),
+            Some(&Action::TogglePreview),
+            "user's custom binding for the action must survive"
+        );
+        assert_eq!(
+            kb.get_action("Ctrl+Shift+V"),
+            Some(&Action::ShowCommandPalette),
+            "the default chord, already claimed by something else, must not be reassigned"
+        );
     }
 }

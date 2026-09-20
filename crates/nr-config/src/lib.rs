@@ -104,8 +104,11 @@ impl ConfigManager {
         let path = config_dir.join("keybindings.toml");
         if path.exists() {
             match std::fs::read_to_string(&path) {
-                Ok(content) => match toml::from_str(&content) {
-                    Ok(kb) => return kb,
+                Ok(content) => match toml::from_str::<KeyBindings>(&content) {
+                    Ok(mut kb) => {
+                        kb.merge_missing_defaults();
+                        return kb;
+                    }
                     Err(e) => warn!("Failed to parse keybindings.toml: {}", e),
                 },
                 Err(e) => warn!("Failed to read keybindings.toml: {}", e),
