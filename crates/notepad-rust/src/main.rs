@@ -10,6 +10,7 @@ mod app_actions;
 mod app_toolbars;
 mod editor_view;
 mod icons;
+mod markdown_preview;
 mod menu_bar;
 mod sidebar;
 mod status_bar;

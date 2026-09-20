@@ -143,6 +143,13 @@ pub struct NotepadRustApp {
     pub highlight_current_line: bool,
     /// Word wrap
     pub word_wrap: bool,
+    /// Whether the active (Markdown) document is showing the read-only
+    /// rendered preview instead of the normal editor. Not persisted —
+    /// always starts false. See `markdown_preview.rs`.
+    pub markdown_preview_visible: bool,
+    /// Cache used by the Markdown preview renderer (link-hook/image
+    /// bookkeeping); created once and reused across frames and tabs.
+    pub markdown_cache: egui_commonmark::CommonMarkCache,
     /// Toolbar icon textures (loaded from ./icons/)
     pub icons: Option<Icons>,
     /// Opened folder/workspace
@@ -310,6 +317,8 @@ impl NotepadRustApp {
             show_status_bar,
             highlight_current_line,
             word_wrap,
+            markdown_preview_visible: false,
+            markdown_cache: egui_commonmark::CommonMarkCache::default(),
             icons: Some(Icons::load_embedded(&_cc.egui_ctx)),
             opened_folder: None,
             folder_entries: HashMap::new(),
@@ -1225,6 +1234,26 @@ impl NotepadRustApp {
     /// Get the active document
     pub fn active_document(&self) -> Option<&Document> {
         self.active_doc.and_then(|id| self.documents.get(&id))
+    }
+
+    /// Whether the Markdown preview should be drawn instead of the normal
+    /// editor this frame: the toggle is on AND the active document is
+    /// actually Markdown (so switching to a non-Markdown tab automatically
+    /// falls back to the normal editor without needing to touch tab-switch
+    /// code elsewhere).
+    pub(crate) fn should_show_markdown_preview(&self) -> bool {
+        self.markdown_preview_visible
+            && self.active_document().and_then(|d| d.language_id.as_deref()) == Some("markdown")
+    }
+
+    /// Toggle the Markdown preview for the active document. No-op (and no
+    /// status message) when the active document isn't Markdown — the menu
+    /// and toolbar entries are already disabled in that case, so this is
+    /// just a safety net for the keyboard shortcut.
+    pub fn toggle_markdown_preview(&mut self) {
+        if self.active_document().and_then(|d| d.language_id.as_deref()) == Some("markdown") {
+            self.markdown_preview_visible = !self.markdown_preview_visible;
+        }
     }
 
     /// Text of a document for searching, cloning the rope only when the

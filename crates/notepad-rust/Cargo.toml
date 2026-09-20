@@ -22,6 +22,15 @@ nr-format = { path = "../nr-format" }
 eframe = { version = "0.24", features = ["default"] }
 egui = "0.24"
 
+# Markdown rendering for the read-only preview mode (pinned to 0.10.2, the
+# last release built against egui 0.24). load-images/fetch are left off to
+# keep this dependency-light — see markdown_preview.rs. better_syntax_highlighting
+# (syntect) is enabled not just for code-block coloring but because it's the
+# only one of the crate's two code-block renderers that sizes text from
+# egui's style (TextStyle::Monospace) instead of a hardcoded 10-12px font —
+# without it, fenced code blocks ignore the preview's zoom entirely.
+egui_commonmark = { version = "0.10.2", default-features = false, features = ["better_syntax_highlighting"] }
+
 # Image loading for icons
 image = { version = "0.24", default-features = false, features = ["png"] }
 

@@ -286,6 +286,15 @@ impl NotepadRustApp {
 
     /// Render the main editor area (gutter + text)
     pub fn editor_area(&mut self, ui: &mut egui::Ui) {
+        // Markdown read-only preview: swaps in a completely separate,
+        // self-contained render path (see markdown_preview.rs) and returns
+        // before any of the normal editing/rendering code below runs.
+        if self.should_show_markdown_preview() {
+            if let Some(doc_id) = self.active_doc {
+                self.render_markdown_preview(ui, doc_id);
+                return;
+            }
+        }
         if let Some(doc_id) = self.active_doc {
             // Extract the colors we need instead of cloning the whole Theme per frame.
             let (gutter_fg, current_line_bg, selection_bg, cursor_color) = {
