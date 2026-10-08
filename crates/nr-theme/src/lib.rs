@@ -111,7 +111,7 @@ mod tests {
     #[test]
     fn builtin_themes_load() {
         let tm = ThemeManager::new();
-        assert_eq!(tm.list_themes().len(), 13);
+        assert_eq!(tm.list_themes().len(), 14);
         assert_eq!(tm.active_theme().name, "Deep Sea");
     }
 

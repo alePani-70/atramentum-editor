@@ -269,14 +269,20 @@ impl NotepadRustApp {
                         toggle(ui, "Line Numbers", &mut self.show_line_numbers);
 
                         ui.separator();
-                        let is_markdown = self.active_document().and_then(|d| d.language_id.as_deref())
+                        let is_markdown = self
+                            .active_document()
+                            .and_then(|d| d.language_id.as_deref())
                             == Some("markdown");
+                        // Show the *configured* chord rather than a hardcoded
+                        // one — the user may have rebound TogglePreview.
+                        let preview_label = self
+                            .config
+                            .keybindings
+                            .chord_for_action(nr_config::Action::TogglePreview)
+                            .map(|chord| format!("Markdown Preview      {chord}"))
+                            .unwrap_or_else(|| "Markdown Preview".to_string());
                         ui.add_enabled_ui(is_markdown, |ui| {
-                            toggle(
-                                ui,
-                                "Markdown Preview      Ctrl+Shift+V",
-                                &mut self.markdown_preview_visible,
-                            );
+                            toggle(ui, &preview_label, &mut self.markdown_preview_visible);
                         });
 
                         ui.separator();

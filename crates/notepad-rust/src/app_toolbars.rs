@@ -139,13 +139,18 @@ impl NotepadRustApp {
             // same compact icon-button shape as Undo/Redo above, including
             // their enabled/disabled pattern.
             ui.separator();
-            let is_markdown = self.active_document().and_then(|d| d.language_id.as_deref())
+            let is_markdown = self
+                .active_document()
+                .and_then(|d| d.language_id.as_deref())
                 == Some("markdown");
             let preview_response = if let Some(tex) = self.icons.as_ref().map(|i| &i.preview) {
                 let img = egui::Image::new((tex.id(), icon_size)).fit_to_exact_size(icon_size);
                 ui.add_enabled(is_markdown, egui::ImageButton::new(img))
             } else {
-                ui.add_enabled(is_markdown, egui::Button::new("MD").shortcut_text("Ctrl+Shift+V"))
+                ui.add_enabled(
+                    is_markdown,
+                    egui::Button::new("MD").shortcut_text("Ctrl+Shift+V"),
+                )
             };
             if preview_response
                 .on_hover_text("Toggle Markdown Preview (Ctrl+Shift+V)")
@@ -370,7 +375,7 @@ impl NotepadRustApp {
             });
     }
 
-    /// Render find-in-files dialog (popup for query / extensions)
+    /// Render find-in-files dialog (popup for query / folder / extensions)
     pub fn find_in_files_dialog(&mut self, ctx: &egui::Context) {
         let (accent, fg, sep) = {
             let t = self.theme_manager.active_theme();
@@ -384,7 +389,7 @@ impl NotepadRustApp {
         egui::Window::new("Find in Files")
             .collapsible(false)
             .resizable(false)
-            .fixed_size([420.0, 180.0])
+            .fixed_size([460.0, 300.0])
             .show(ctx, |ui| {
                 ui.vertical(|ui| {
                     ui.add_space(8.0);
@@ -395,7 +400,7 @@ impl NotepadRustApp {
                             .color(fg.gamma_multiply(0.7)),
                     );
                     let query_edit = egui::TextEdit::singleline(&mut self.find_query)
-                        .desired_width(372.0)
+                        .desired_width(412.0)
                         .hint_text("Search text...");
                     let query_response = egui::Frame::none()
                         .stroke(egui::Stroke::new(1.0, sep))
@@ -406,13 +411,52 @@ impl NotepadRustApp {
                     ui.add_space(8.0);
 
                     ui.label(
-                        egui::RichText::new("Extensions")
+                        egui::RichText::new("Folder")
+                            .size(font_size)
+                            .color(fg.gamma_multiply(0.7)),
+                    );
+                    ui.horizontal(|ui| {
+                        let dir_edit = egui::TextEdit::singleline(&mut self.search_dir)
+                            .desired_width(360.0)
+                            .hint_text("Directory to search...");
+                        egui::Frame::none()
+                            .stroke(egui::Stroke::new(1.0, sep))
+                            .inner_margin(egui::Margin::same(2.0))
+                            .show(ui, |ui| ui.add(dir_edit));
+                        if ui
+                            .add_sized(
+                                [44.0, 24.0],
+                                egui::Button::new(egui::RichText::new("...").size(font_size)),
+                            )
+                            .clicked()
+                        {
+                            let dir = std::path::PathBuf::from(&self.search_dir);
+                            let mut dialog = rfd::FileDialog::new();
+                            if dir.is_dir() {
+                                dialog = dialog.set_directory(&dir);
+                            }
+                            if let Some(folder) = dialog.pick_folder() {
+                                self.search_dir = folder.to_string_lossy().to_string();
+                            }
+                        }
+                    });
+
+                    ui.add_space(4.0);
+
+                    ui.checkbox(&mut self.search_recursive, "Search subfolders");
+
+                    ui.add_space(4.0);
+
+                    ui.label(
+                        egui::RichText::new("File types")
                             .size(font_size)
                             .color(fg.gamma_multiply(0.7)),
                     );
                     let ext_edit = egui::TextEdit::singleline(&mut self.search_extensions)
-                        .desired_width(372.0)
-                        .hint_text("rs,java,py,js,...");
+                        .desired_width(412.0)
+                        .hint_text(
+                            "Default: source & text files. Add more: ini,gxp,... or * for all",
+                        );
                     let _ext_response = egui::Frame::none()
                         .stroke(egui::Stroke::new(1.0, sep))
                         .inner_margin(egui::Margin::same(2.0))
@@ -456,7 +500,8 @@ impl NotepadRustApp {
 
         if should_search {
             self.search_in_folder();
-            self.sidebar_panel = crate::app::SidebarPanel::Search;
+            self.sidebar_panel = crate::app::SidebarPanel::SearchResults;
+            self.sidebar_visible = true;
             should_close = true;
         }
 

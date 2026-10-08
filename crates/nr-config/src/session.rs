@@ -18,7 +18,7 @@ pub struct Session {
     pub sidebar_visible: bool,
     /// Sidebar width
     pub sidebar_width: f32,
-    /// Active sidebar panel ("explorer", "search", "outline")
+    /// Active sidebar panel ("explorer", "search", "outline", "results")
     pub active_sidebar_panel: String,
     /// Opened folder path (empty if none)
     pub opened_folder: String,

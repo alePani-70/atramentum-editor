@@ -324,6 +324,16 @@ impl KeyBindings {
         }
         self.bindings.get(chord)
     }
+
+    /// Look up the chord an action is currently bound to, if any. Inverse
+    /// of `get_action`. Used for shortcut hints in the UI so they stay
+    /// correct when the user rebinds keys (a hardcoded hint would lie).
+    pub fn chord_for_action(&self, action: Action) -> Option<&str> {
+        self.bindings
+            .iter()
+            .find(|(_, a)| **a == action)
+            .map(|(chord, _)| chord.as_str())
+    }
 }
 
 impl Default for KeyBindings {
@@ -415,6 +425,28 @@ mod tests {
             kb.get_action("Ctrl+Shift+V"),
             Some(&Action::ShowCommandPalette),
             "the default chord, already claimed by something else, must not be reassigned"
+        );
+    }
+
+    #[test]
+    fn chord_for_action_reflects_current_binding() {
+        let mut kb = KeyBindings::with_defaults();
+        assert_eq!(
+            kb.chord_for_action(Action::TogglePreview),
+            Some("Ctrl+Shift+V")
+        );
+        // After a rebind the new chord is reported — this is what keeps
+        // shortcut hints in the UI honest.
+        kb.bindings.retain(|_, a| *a != Action::TogglePreview);
+        kb.bindings
+            .insert("Ctrl+Alt+P".to_string(), Action::TogglePreview);
+        assert_eq!(
+            kb.chord_for_action(Action::TogglePreview),
+            Some("Ctrl+Alt+P")
+        );
+        assert_eq!(
+            kb.chord_for_action(Action::FindInFiles),
+            Some("Ctrl+Shift+F")
         );
     }
 }

@@ -262,6 +262,32 @@ impl NotepadRustApp {
                             }
                             ui.close_menu();
                         }
+                        if ui
+                            .add_enabled(has_path, egui::Button::new("Open from Directory"))
+                            .clicked()
+                        {
+                            if let Some(ref path) = full_path {
+                                if let Some(dir) = path.parent() {
+                                    if let Some(picked) =
+                                        rfd::FileDialog::new().set_directory(dir).pick_file()
+                                    {
+                                        self.open_file_path(picked);
+                                    }
+                                }
+                            }
+                            ui.close_menu();
+                        }
+                        if ui
+                            .add_enabled(has_path, egui::Button::new("Set as Working Folder"))
+                            .clicked()
+                        {
+                            if let Some(ref path) = full_path {
+                                if let Some(dir) = path.parent().map(|p| p.to_path_buf()) {
+                                    self.open_folder(dir);
+                                }
+                            }
+                            ui.close_menu();
+                        }
                     });
 
                     // Vertical separator between tabs
@@ -551,8 +577,7 @@ impl NotepadRustApp {
 
                     // Post-input cursor/selection state for rendering. Byte-based
                     // column to match the row byte geometry.
-                    let (cursor_line, cursor_col) =
-                        self.documents[&doc_id].cursor_line_byte_col();
+                    let (cursor_line, cursor_col) = self.documents[&doc_id].cursor_line_byte_col();
                     let (sel_start, sel_end) = self.documents[&doc_id].primary_selection().range();
                     let has_selection = sel_start != sel_end;
 

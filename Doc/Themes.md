@@ -31,7 +31,7 @@ The value must match the `name` field inside the theme file exactly (case-sensit
 
 ## Built-in themes
 
-NotepadRust ships 13 built-in themes (switch via View → Theme, or
+NotepadRust ships 14 built-in themes (switch via View → Theme, or
 Settings → Preferences):
 
 - **Deep Sea** *(default)* — deep ocean blues and sea greens
@@ -47,6 +47,8 @@ Settings → Preferences):
 - **Catppuccin Mocha** — soft pastel-on-mocha dark theme
 - **Pastel Dreams** — gentle pastel light theme
 - **Warm Modern** — warm, cozy dark theme
+- **Colorful** — vivid light theme: light green editor background, bright
+  blue text, and orange / yellow / green accents
 
 All built-in themes meet WCAG contrast guidelines (≥ 4.5:1 for text, ≥ 3:1
 for decorative colors), and buttons/input fields use shades that stay clearly

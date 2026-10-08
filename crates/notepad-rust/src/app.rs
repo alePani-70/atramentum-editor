@@ -9,6 +9,8 @@ use nr_core::{Document, DocumentId};
 use nr_theme::ThemeManager;
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{mpsc, Arc};
 
 use crate::icons::Icons;
 
@@ -18,6 +20,7 @@ pub enum SidebarPanel {
     Explorer,
     Search,
     Outline,
+    SearchResults,
 }
 
 /// Entry in the folder tree
@@ -28,9 +31,15 @@ pub struct TreeEntry {
     pub is_dir: bool,
 }
 
-/// Maximum matches collected by find-in-files; the search runs on the UI
-/// thread, so results are capped to keep the app responsive.
+/// Maximum matches collected by find-in-files. The walk runs on a background
+/// thread, but the cap keeps the sidebar list (and the channel traffic)
+/// bounded on huge projects.
 const MAX_SEARCH_RESULTS: usize = 1000;
+
+/// File types searched by find-in-files when the extensions field is left at
+/// its default: the supported source files plus common plain-text files.
+/// Users can add more types (e.g. `ini,gxp`) in the Find in Files dialog.
+pub const DEFAULT_SEARCH_EXTENSIONS: &str = "rs,c,cc,cpp,cxx,h,hpp,java,cs,py,js,ts,jsx,tsx,json,yaml,yml,xml,toml,html,htm,css,md,go,php,rb,ari,spc,sp0,txt,log,csv";
 
 /// A search result in find-in-files
 #[derive(Debug, Clone)]
@@ -40,6 +49,117 @@ pub struct SearchResultItem {
     pub line: usize,
     pub column: usize,
     pub line_content: String,
+}
+
+/// Message sent from the background find-in-files worker to the UI thread.
+enum SearchWorkerMsg {
+    /// A single match, streamed while the directory walk progresses.
+    Result(SearchResultItem),
+    /// The walk finished (or was cancelled); `capped` is true if the result
+    /// limit was hit.
+    Done { capped: bool },
+}
+
+/// Background find-in-files walk (runs on a worker thread): streams each
+/// match over `tx` as the walk progresses and honours the `cancel` flag —
+/// set when a new search starts, the folder changes, or the receiver is
+/// dropped (app exit). Caps the total matches at MAX_SEARCH_RESULTS.
+#[allow(clippy::too_many_arguments)]
+fn run_folder_search(
+    root: PathBuf,
+    pattern: String,
+    extensions: Vec<String>,
+    match_any: bool,
+    options: nr_search::SearchOptions,
+    recursive: bool,
+    cancel: Arc<AtomicBool>,
+    tx: mpsc::Sender<SearchWorkerMsg>,
+) {
+    let mut count = 0usize;
+    let mut capped = false;
+    // Depth 1 = only the files directly inside the chosen directory.
+    let walker = walkdir::WalkDir::new(&root).max_depth(if recursive { usize::MAX } else { 1 });
+
+    'walk: for entry in walker {
+        if cancel.load(Ordering::Relaxed) {
+            break;
+        }
+        let entry = match entry {
+            Ok(e) => e,
+            Err(_) => continue,
+        };
+        if !entry.file_type().is_file() {
+            continue;
+        }
+
+        let path = entry.path();
+        let ext_match = match_any
+            || path
+                .extension()
+                .and_then(|e| e.to_str())
+                .map(|ext| extensions.contains(&ext.to_lowercase()))
+                .unwrap_or(false);
+        if !ext_match {
+            continue;
+        }
+
+        // Skip large files (>1 MB)
+        if let Ok(meta) = entry.metadata() {
+            if meta.len() > 1_000_000 {
+                continue;
+            }
+        }
+
+        let Ok(content) = std::fs::read_to_string(path) else {
+            continue;
+        };
+        // Skip likely binary files
+        if content.contains('\0') {
+            continue;
+        }
+
+        let file_name = path
+            .file_name()
+            .and_then(|n| n.to_str())
+            .unwrap_or("")
+            .to_string();
+
+        let Ok(matches) = nr_search::SearchEngine::find_all(&content, &pattern, options) else {
+            continue;
+        };
+        for m in matches {
+            if cancel.load(Ordering::Relaxed) {
+                break 'walk;
+            }
+            let line_start = content[..m.start].rfind('\n').map(|i| i + 1).unwrap_or(0);
+            let line_end = content[m.end..]
+                .find('\n')
+                .map(|i| m.end + i)
+                .unwrap_or(content.len());
+            let line_content = content[line_start..line_end].trim().to_string();
+
+            // A failed send means the receiver is gone (cancel / app exit).
+            if tx
+                .send(SearchWorkerMsg::Result(SearchResultItem {
+                    file_path: path.to_path_buf(),
+                    file_name: file_name.clone(),
+                    line: m.line,
+                    column: m.column,
+                    line_content,
+                }))
+                .is_err()
+            {
+                break 'walk;
+            }
+            count += 1;
+            if count >= MAX_SEARCH_RESULTS {
+                capped = true;
+                break 'walk;
+            }
+        }
+    }
+
+    let _ = tx.send(SearchWorkerMsg::Done { capped });
 }
 
 /// Write bytes to a file atomically: write to a temporary sibling file first,
@@ -150,6 +270,11 @@ pub struct NotepadRustApp {
     /// Cache used by the Markdown preview renderer (link-hook/image
     /// bookkeeping); created once and reused across frames and tabs.
     pub markdown_cache: egui_commonmark::CommonMarkCache,
+    /// Revision-keyed cache of the fence-language-normalized rendering copy
+    /// the Markdown preview shows, so `normalize_fence_languages` only re-runs
+    /// when the document actually changes, not every frame. Same pattern as
+    /// `find_text_cache`. Never the real document text.
+    pub markdown_norm_cache: Option<(DocumentId, usize, String)>,
     /// Toolbar icon textures (loaded from ./icons/)
     pub icons: Option<Icons>,
     /// Opened folder/workspace
@@ -160,8 +285,16 @@ pub struct NotepadRustApp {
     pub expanded_folders: HashSet<PathBuf>,
     /// Search file extensions filter (comma-separated)
     pub search_extensions: String,
+    /// Directory searched by find-in-files (defaults to the opened folder)
+    pub search_dir: String,
+    /// Search subfolders (child directories) in find-in-files
+    pub search_recursive: bool,
     /// Find-in-files search results
     pub search_results: Vec<SearchResultItem>,
+    /// Channel receiving messages from the background find-in-files worker
+    search_rx: Option<mpsc::Receiver<SearchWorkerMsg>>,
+    /// Flag asking the background worker to stop (new search / folder closed)
+    search_cancel: Option<Arc<AtomicBool>>,
     /// Show find-in-files dialog
     pub find_in_files_visible: bool,
     /// Case-sensitive find (default false = case-insensitive)
@@ -319,12 +452,17 @@ impl NotepadRustApp {
             word_wrap,
             markdown_preview_visible: false,
             markdown_cache: egui_commonmark::CommonMarkCache::default(),
+            markdown_norm_cache: None,
             icons: Some(Icons::load_embedded(&_cc.egui_ctx)),
             opened_folder: None,
             folder_entries: HashMap::new(),
             expanded_folders: HashSet::new(),
-            search_extensions: "*".to_string(),
+            search_extensions: DEFAULT_SEARCH_EXTENSIONS.to_string(),
+            search_dir: String::new(),
+            search_recursive: true,
             search_results: Vec::new(),
+            search_rx: None,
+            search_cancel: None,
             find_in_files_visible: false,
             find_case_sensitive: false,
             find_origin: 0,
@@ -418,6 +556,7 @@ impl NotepadRustApp {
         app.sidebar_panel = match app.config.session.active_sidebar_panel.as_str() {
             "search" => SidebarPanel::Search,
             "outline" => SidebarPanel::Outline,
+            "results" => SidebarPanel::SearchResults,
             _ => SidebarPanel::Explorer,
         };
 
@@ -543,6 +682,8 @@ impl NotepadRustApp {
         self.folder_filter_cache.clear();
         self.folder_filter_dirty = None;
         self.expanded_folders.insert(path.clone());
+        self.search_dir = path.to_string_lossy().to_string();
+        self.cancel_search();
         self.load_folder_entries(&path);
         self.set_status(&format!("Opened folder: {}", path.display()));
     }
@@ -550,6 +691,7 @@ impl NotepadRustApp {
     /// Close the currently opened workspace folder
     pub fn close_folder(&mut self) {
         self.opened_folder = None;
+        self.cancel_search();
         self.folder_entries.clear();
         self.expanded_folders.clear();
         self.search_results.clear();
@@ -631,116 +773,133 @@ impl NotepadRustApp {
         self.folder_filter_cache.truncate(500);
     }
 
-    /// Search for the query across files in the opened folder
+    /// Start a find-in-files search: validates the inputs, then spawns a
+    /// background worker that streams matches into `search_results`.
     pub fn search_in_folder(&mut self) {
         if self.find_query.is_empty() {
             self.set_status("Enter a search query");
             return;
         }
-        let Some(ref root) = self.opened_folder else {
+        // Search directory: the one chosen in the dialog, falling back to the
+        // opened workspace folder.
+        let root = if !self.search_dir.is_empty() {
+            PathBuf::from(&self.search_dir)
+        } else if let Some(ref folder) = self.opened_folder {
+            folder.clone()
+        } else {
             self.set_status("No folder opened");
             return;
         };
+        if !root.is_dir() {
+            self.set_status(&format!("Folder not found: {}", root.display()));
+            return;
+        }
 
         let pattern = self.find_query.clone();
-        let extensions: Vec<String> = self
+        let mut extensions: Vec<String> = self
             .search_extensions
             .split(',')
             .map(|s| s.trim().to_lowercase())
             .filter(|s| !s.is_empty())
             .collect();
+        // An empty field means the default supported source/text file types.
+        if extensions.is_empty() {
+            extensions = DEFAULT_SEARCH_EXTENSIONS
+                .split(',')
+                .map(|s| s.to_string())
+                .collect();
+        }
 
         let options = nr_search::SearchOptions {
             case_sensitive: self.find_case_sensitive,
             ..Default::default()
         };
-        let mut results = Vec::new();
-        // Cap the total matches: the search runs on the UI thread, so an
-        // unbounded result set can hang the app on large projects.
-        let mut capped = false;
         // "*" matches all files regardless of extension.
         let match_any = extensions.iter().any(|e| e == "*");
 
-        'walk: for entry in walkdir::WalkDir::new(root) {
-            let entry = match entry {
-                Ok(e) => e,
-                Err(_) => continue,
-            };
-            if !entry.file_type().is_file() {
-                continue;
-            }
+        // Cancel any in-flight search and clear stale results.
+        self.cancel_search();
+        self.search_results.clear();
 
-            let path = entry.path();
-            let ext_match = match_any
-                || path
-                    .extension()
-                    .and_then(|e| e.to_str())
-                    .map(|ext| extensions.contains(&ext.to_lowercase()))
-                    .unwrap_or(false);
-            if !ext_match {
-                continue;
-            }
+        // Run the directory walk on a background worker thread; matches
+        // stream in over the channel (see poll_search_worker) so the UI
+        // never blocks on a large project.
+        let (tx, rx) = mpsc::channel();
+        let cancel = Arc::new(AtomicBool::new(false));
+        let recursive = self.search_recursive;
+        self.search_rx = Some(rx);
+        self.search_cancel = Some(cancel.clone());
+        std::thread::spawn(move || {
+            run_folder_search(
+                root, pattern, extensions, match_any, options, recursive, cancel, tx,
+            );
+        });
+        self.set_status("Searching...");
+    }
 
-            // Skip large files (>1 MB)
-            if let Ok(meta) = entry.metadata() {
-                if meta.len() > 1_000_000 {
-                    continue;
+    /// Whether a background find-in-files search is currently running
+    /// (used by the sidebar to show a "Searching…" indicator).
+    pub fn is_search_running(&self) -> bool {
+        self.search_rx.is_some()
+    }
+
+    /// Stop any in-flight background search: raise the worker's cancel flag
+    /// and drop the receiver (the worker's sends then fail and it exits).
+    fn cancel_search(&mut self) {
+        if let Some(flag) = &self.search_cancel {
+            flag.store(true, Ordering::Relaxed);
+        }
+        self.search_cancel = None;
+        self.search_rx = None;
+    }
+
+    /// Drain messages from the background find-in-files worker: append
+    /// streamed matches to `search_results` and finalize the status bar when
+    /// the walk completes.
+    fn poll_search_worker(&mut self, ctx: &egui::Context) {
+        let Some(rx) = self.search_rx.take() else {
+            return;
+        };
+        let mut done = false;
+        let mut capped = false;
+        // Bound the per-frame work so a flood of matches can't spike frame
+        // time; the rest arrive on subsequent frames.
+        for _ in 0..200 {
+            match rx.try_recv() {
+                Ok(SearchWorkerMsg::Result(item)) => self.search_results.push(item),
+                Ok(SearchWorkerMsg::Done { capped: c }) => {
+                    capped = c;
+                    done = true;
+                    break;
                 }
-            }
-
-            let Ok(content) = std::fs::read_to_string(path) else {
-                continue;
-            };
-            // Skip likely binary files
-            if content.contains('\0') {
-                continue;
-            }
-
-            let file_name = path
-                .file_name()
-                .and_then(|n| n.to_str())
-                .unwrap_or("")
-                .to_string();
-
-            match nr_search::SearchEngine::find_all(&content, &pattern, options) {
-                Ok(matches) => {
-                    for m in matches {
-                        let line_start = content[..m.start].rfind('\n').map(|i| i + 1).unwrap_or(0);
-                        let line_end = content[m.end..]
-                            .find('\n')
-                            .map(|i| m.end + i)
-                            .unwrap_or(content.len());
-                        let line_content = content[line_start..line_end].trim().to_string();
-
-                        results.push(SearchResultItem {
-                            file_path: path.to_path_buf(),
-                            file_name: file_name.clone(),
-                            line: m.line,
-                            column: m.column,
-                            line_content,
-                        });
-                        if results.len() >= MAX_SEARCH_RESULTS {
-                            capped = true;
-                            break 'walk;
-                        }
-                    }
+                Err(mpsc::TryRecvError::Empty) => break,
+                // Worker panicked or the sender was dropped: finalize anyway.
+                Err(mpsc::TryRecvError::Disconnected) => {
+                    done = true;
+                    break;
                 }
-                Err(_) => {}
             }
         }
-
-        let count = results.len();
-        self.search_results = results;
-        self.set_status(&format!(
-            "Found {} match{}{}",
-            count,
-            if count == 1 { "" } else { "es" },
-            if capped {
-                format!(" (capped at {})", MAX_SEARCH_RESULTS)
-            } else {
-                String::new()
-            }
-        ));
+        if done {
+            self.search_rx = None;
+            self.search_cancel = None;
+            let count = self.search_results.len();
+            self.set_status(&format!(
+                "Found {} match{}{}",
+                count,
+                if count == 1 { "" } else { "es" },
+                if capped {
+                    format!(" (capped at {})", MAX_SEARCH_RESULTS)
+                } else {
+                    String::new()
+                }
+            ));
+        } else {
+            self.search_rx = Some(rx);
+            self.status_message = format!("Searching... {} matches", self.search_results.len());
+            // Keep repainting so results keep streaming in while idle.
+            ctx.request_repaint_after(std::time::Duration::from_millis(50));
+        }
     }
 
     /// Open a search result and jump to the matching line
@@ -1243,7 +1402,10 @@ impl NotepadRustApp {
     /// code elsewhere).
     pub(crate) fn should_show_markdown_preview(&self) -> bool {
         self.markdown_preview_visible
-            && self.active_document().and_then(|d| d.language_id.as_deref()) == Some("markdown")
+            && self
+                .active_document()
+                .and_then(|d| d.language_id.as_deref())
+                == Some("markdown")
     }
 
     /// Toggle the Markdown preview for the active document. No-op (and no
@@ -1251,7 +1413,11 @@ impl NotepadRustApp {
     /// and toolbar entries are already disabled in that case, so this is
     /// just a safety net for the keyboard shortcut.
     pub fn toggle_markdown_preview(&mut self) {
-        if self.active_document().and_then(|d| d.language_id.as_deref()) == Some("markdown") {
+        if self
+            .active_document()
+            .and_then(|d| d.language_id.as_deref())
+            == Some("markdown")
+        {
             self.markdown_preview_visible = !self.markdown_preview_visible;
         }
     }
@@ -1619,6 +1785,9 @@ impl NotepadRustApp {
             ctx.request_repaint_after(std::time::Duration::from_millis(200));
         }
 
+        // Drain matches streamed by the background find-in-files worker.
+        self.poll_search_worker(ctx);
+
         // Global keyboard shortcuts. Ignore key-repeat events so held keys
         // don't fire actions repeatedly.
         //
@@ -1948,6 +2117,7 @@ impl eframe::App for NotepadRustApp {
             SidebarPanel::Explorer => "explorer".to_string(),
             SidebarPanel::Search => "search".to_string(),
             SidebarPanel::Outline => "outline".to_string(),
+            SidebarPanel::SearchResults => "results".to_string(),
         };
 
         // Persist opened folder
@@ -2049,6 +2219,88 @@ mod tests {
         // Active tab is untitled (not restorable) or missing: fall back to 0.
         assert_eq!(session_active_index(tabs.clone(), Some(DocumentId(1))), 0);
         assert_eq!(session_active_index(tabs, None), 0);
+    }
+
+    #[test]
+    fn folder_search_streams_results_and_respects_recursion() {
+        let dir =
+            std::env::temp_dir().join(format!("notepad-rust-search-test-{}", std::process::id()));
+        std::fs::create_dir_all(dir.join("sub")).unwrap();
+        std::fs::write(dir.join("a.txt"), "hello world\n").unwrap();
+        std::fs::write(dir.join("sub").join("b.txt"), "say hello again\n").unwrap();
+        // Extension filter: .log files are never searched here.
+        std::fs::write(dir.join("skip.log"), "hello from a log\n").unwrap();
+
+        let run = |recursive: bool| {
+            let (tx, rx) = mpsc::channel();
+            let cancel = Arc::new(AtomicBool::new(false));
+            run_folder_search(
+                dir.clone(),
+                "hello".to_string(),
+                vec!["txt".to_string()],
+                false,
+                nr_search::SearchOptions::default(),
+                recursive,
+                cancel,
+                tx,
+            );
+            let mut results = Vec::new();
+            let mut capped = None;
+            for msg in rx {
+                match msg {
+                    SearchWorkerMsg::Result(item) => results.push(item),
+                    SearchWorkerMsg::Done { capped: c } => capped = Some(c),
+                }
+            }
+            (results, capped)
+        };
+
+        // Recursive: both .txt files match, the .log file does not.
+        let (results, capped) = run(true);
+        assert_eq!(results.len(), 2);
+        assert_eq!(capped, Some(false));
+        assert!(results.iter().any(|r| r.file_name == "a.txt"));
+        assert!(results.iter().any(|r| r.file_name == "b.txt"));
+
+        // Non-recursive: only the file directly inside the root.
+        let (results, capped) = run(false);
+        assert_eq!(results.len(), 1);
+        assert_eq!(capped, Some(false));
+        assert_eq!(results[0].file_name, "a.txt");
+        assert_eq!(results[0].line, 1);
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn folder_search_stops_when_cancelled() {
+        let dir = std::env::temp_dir().join(format!(
+            "notepad-rust-search-cancel-test-{}",
+            std::process::id()
+        ));
+        std::fs::create_dir_all(&dir).unwrap();
+        for i in 0..50 {
+            std::fs::write(dir.join(format!("f{i:02}.txt")), "needle here\n").unwrap();
+        }
+
+        let (tx, rx) = mpsc::channel();
+        let cancel = Arc::new(AtomicBool::new(true)); // already cancelled
+        run_folder_search(
+            dir.clone(),
+            "needle".to_string(),
+            vec!["txt".to_string()],
+            false,
+            nr_search::SearchOptions::default(),
+            true,
+            cancel,
+            tx,
+        );
+        let msgs: Vec<_> = rx.into_iter().collect();
+        // The walk bails out before matching anything; only Done arrives.
+        assert_eq!(msgs.len(), 1);
+        assert!(matches!(msgs[0], SearchWorkerMsg::Done { .. }));
+
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

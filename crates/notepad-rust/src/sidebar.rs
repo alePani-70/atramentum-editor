@@ -15,6 +15,8 @@ impl NotepadRustApp {
             )
         };
 
+        let mut close_sidebar = false;
+
         // Panel selector icons at the top with modern styling
         ui.horizontal(|ui| {
             ui.spacing_mut().item_spacing = egui::vec2(2.0, 0.0);
@@ -59,7 +61,30 @@ impl NotepadRustApp {
             if panel_button(ui, "Outline", self.sidebar_panel == SidebarPanel::Outline).clicked() {
                 self.sidebar_panel = SidebarPanel::Outline;
             }
+
+            // Close (X) button pinned to the far right of the tab row
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                if ui
+                    .add(
+                        egui::Button::new(
+                            egui::RichText::new("X")
+                                .size(12.0)
+                                .color(fg.gamma_multiply(0.7)),
+                        )
+                        .frame(false),
+                    )
+                    .clicked()
+                {
+                    close_sidebar = true;
+                }
+            });
         });
+
+        if close_sidebar {
+            self.sidebar_visible = false;
+            self.config.session.sidebar_visible = self.sidebar_visible;
+            self.config.save();
+        }
 
         // Horizontal separator with accent
         ui.add_space(4.0);
@@ -75,6 +100,7 @@ impl NotepadRustApp {
             SidebarPanel::Explorer => self.explorer_panel(ui),
             SidebarPanel::Search => self.search_panel(ui),
             SidebarPanel::Outline => self.outline_panel(ui),
+            SidebarPanel::SearchResults => self.search_results_panel(ui),
         }
     }
 
@@ -436,6 +462,16 @@ impl NotepadRustApp {
 
     /// Search panel for find-in-files — shows only results
     fn search_panel(&mut self, ui: &mut egui::Ui) {
+        self.render_search_results(ui);
+    }
+
+    /// Find-in-files results tab
+    fn search_results_panel(&mut self, ui: &mut egui::Ui) {
+        self.render_search_results(ui);
+    }
+
+    /// Render the find-in-files result list (shared by the Search and Results tabs)
+    fn render_search_results(&mut self, ui: &mut egui::Ui) {
         let (accent, fg) = {
             let theme = self.theme_manager.active_theme();
             (theme.accent_color(), theme.editor_fg_color())
@@ -443,13 +479,35 @@ impl NotepadRustApp {
         let font_size = self.font_size;
 
         // Results area
-        if !self.search_results.is_empty() {
+        let running = self.is_search_running();
+        if running {
             ui.label(
-                egui::RichText::new(format!("{} matches", self.search_results.len()))
-                    .size(font_size)
-                    .color(fg.gamma_multiply(0.7)),
+                egui::RichText::new(format!(
+                    "Searching... {} matches so far",
+                    self.search_results.len()
+                ))
+                .size(font_size)
+                .color(accent),
             );
             ui.add_space(4.0);
+        }
+        if self.search_results.is_empty() {
+            if !running {
+                ui.label(
+                    egui::RichText::new("No results — press Ctrl+Shift+F to search in files")
+                        .size(font_size)
+                        .color(fg.gamma_multiply(0.5)),
+                );
+            }
+        } else {
+            if !running {
+                ui.label(
+                    egui::RichText::new(format!("{} matches", self.search_results.len()))
+                        .size(font_size)
+                        .color(fg.gamma_multiply(0.7)),
+                );
+                ui.add_space(4.0);
+            }
 
             let mut clicked_idx = None;
             egui::ScrollArea::vertical()

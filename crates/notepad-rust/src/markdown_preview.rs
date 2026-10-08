@@ -13,18 +13,40 @@ impl NotepadRustApp {
     /// Render the read-only Markdown preview for `doc_id`. Not editable;
     /// scrollable via mouse wheel/scrollbar and PageUp/PageDown.
     pub fn render_markdown_preview(&mut self, ui: &mut egui::Ui, doc_id: nr_core::DocumentId) {
+        // Show the *configured* chord, not a hardcoded one — the user may
+        // have rebound TogglePreview in keybindings.toml.
+        let toggle_hint = self
+            .config
+            .keybindings
+            .chord_for_action(nr_config::Action::TogglePreview)
+            .map(|chord| format!("read-only — {chord} to return to editing"))
+            .unwrap_or_else(|| "read-only — use the View menu to return to editing".to_string());
         ui.horizontal(|ui| {
             ui.label(egui::RichText::new("Markdown Preview").strong());
-            ui.weak("read-only — Ctrl+Shift+V to return to editing");
+            ui.weak(toggle_hint);
         });
         ui.separator();
 
-        let Some(text) = self.documents.get(&doc_id).map(|d| d.text()) else {
+        // Normalize only when the document changed since the last frame,
+        // keyed by revision (same pattern as `search_text`): the per-line
+        // fence scan + allocation runs on actual edits, not every frame.
+        // Only ever touches this throwaway rendering copy — never the real
+        // document. See `normalize_fence_languages` for why it exists.
+        let Some(doc_rev) = self.documents.get(&doc_id).map(|d| d.revision()) else {
+            self.markdown_norm_cache = None;
             return;
         };
-        // Only ever touches this throwaway rendering copy — never the real
-        // document. See `normalize_fence_languages` doc comment for why.
-        let text = normalize_fence_languages(&text);
+        let stale = match &self.markdown_norm_cache {
+            Some((cid, crev, _)) => *cid != doc_id || *crev != doc_rev,
+            None => true,
+        };
+        if stale {
+            let normalized = normalize_fence_languages(&self.documents[&doc_id].text());
+            self.markdown_norm_cache = Some((doc_id, doc_rev, normalized));
+        }
+        let Some((_, _, text)) = &self.markdown_norm_cache else {
+            return;
+        };
 
         // PageUp/PageDown are read once per frame here; the normal editor's
         // own PageUp/PageDown handling (editor_view.rs::handle_editor_input)
@@ -41,6 +63,11 @@ impl NotepadRustApp {
         });
         let zoom = self.font_size;
         let fg_color = self.theme_manager.active_theme().editor_fg_color();
+
+        // Take the viewer cache out for the duration of the scope below:
+        // `text` holds a borrow of `self.markdown_norm_cache`, so the scope
+        // closure can't also borrow `self` mutably. Restored right after.
+        let mut markdown_cache = std::mem::take(&mut self.markdown_cache);
 
         ui.scope(|ui| {
             // Scoped style override: only affects this closure's child Ui
@@ -67,7 +94,10 @@ impl NotepadRustApp {
             style.visuals.widgets.noninteractive.fg_stroke = egui::Stroke::new(1.0, fg_color);
 
             let text_styles = &mut style.text_styles;
-            text_styles.insert(egui::TextStyle::Heading, egui::FontId::proportional(zoom * 1.6));
+            text_styles.insert(
+                egui::TextStyle::Heading,
+                egui::FontId::proportional(zoom * 1.6),
+            );
             text_styles.insert(egui::TextStyle::Body, egui::FontId::proportional(zoom));
             text_styles.insert(egui::TextStyle::Monospace, egui::FontId::monospace(zoom));
             text_styles.insert(egui::TextStyle::Button, egui::FontId::proportional(zoom));
@@ -99,9 +129,11 @@ impl NotepadRustApp {
                 .auto_shrink([false, false])
                 .show(ui, |ui| {
                     egui_commonmark::CommonMarkViewer::new(("markdown_preview_content", doc_id.0))
-                        .show(ui, &mut self.markdown_cache, &text);
+                        .show(ui, &mut markdown_cache, text);
                 });
         });
+
+        self.markdown_cache = markdown_cache;
     }
 }
 
@@ -145,6 +177,12 @@ fn normalize_fence_languages(text: &str) -> String {
     let mut out = String::with_capacity(text.len());
     let mut in_fence = false;
     let mut fence_char = '`';
+    // CommonMark: the closing fence must be at least as long as the
+    // opening one. Without tracking the opening length, a ``` line
+    // *inside* a ````rust block (content per CommonMark, not a closer)
+    // would end the fence early and could get a fence-looking content
+    // line rewritten.
+    let mut fence_len = 0_usize;
 
     for (i, line) in text.lines().enumerate() {
         if i > 0 {
@@ -161,6 +199,7 @@ fn normalize_fence_languages(text: &str) -> String {
             if run >= 3 {
                 in_fence = true;
                 fence_char = c;
+                fence_len = run;
                 let info = content[run..].trim();
                 // Split on whitespace OR comma so Rust doc-test-style tags
                 // like "rust,ignore" still resolve "rust" as the language.
@@ -178,7 +217,7 @@ fn normalize_fence_languages(text: &str) -> String {
             }
         } else if in_fence && indent < 4 && first == Some(fence_char) {
             let run = content.chars().take_while(|&ch| ch == fence_char).count();
-            if run >= 3 && content[run..].trim().is_empty() {
+            if run >= fence_len && content[run..].trim().is_empty() {
                 in_fence = false;
             }
         }
@@ -232,6 +271,24 @@ mod tests {
         // e.g. rust doc-test annotations like ```rust,ignore
         let input = "```rust,ignore\nfn f() {}\n```";
         let expected = "```rs,ignore\nfn f() {}\n```";
+        assert_eq!(normalize_fence_languages(input), expected);
+    }
+
+    #[test]
+    fn short_fence_line_does_not_close_a_longer_fence() {
+        // CommonMark: a closing fence must be at least as long as the
+        // opening one. A ``` line inside a ````rust block is content,
+        // not a closer — the fence (and its no-rewrite protection) must
+        // continue until the real ```` closer.
+        let input = "````rust\nfoo\n```\n```python\nx\n````";
+        let expected = "````rs\nfoo\n```\n```python\nx\n````";
+        assert_eq!(normalize_fence_languages(input), expected);
+    }
+
+    #[test]
+    fn closing_fence_may_be_longer_than_opening() {
+        let input = "```rust\nx\n````\nafter";
+        let expected = "```rs\nx\n````\nafter";
         assert_eq!(normalize_fence_languages(input), expected);
     }
 

@@ -430,7 +430,8 @@ pub struct Theme {
 
 Built-in themes: `Dark+`, `Light+`, `Pastel`, `Pastel Dreams`,
 `Solarized Dark`, `Solarized Light`, `Light Classic`, `Warm Modern`,
-`GitHub Dark`, `Catppuccin Mocha`, `Deep Sea`, `Inferno`, `Forest`.
+`GitHub Dark`, `Catppuccin Mocha`, `Deep Sea`, `Inferno`, `Forest`,
+`Colorful`.
 
 Colour accessors (`Theme`):
 
@@ -497,7 +498,7 @@ Session {
     open_documents: Vec<DocumentState>,
     active_document: usize,
     sidebar_visible, sidebar_width,
-    active_sidebar_panel,  // "explorer"/"search"/"outline"
+    active_sidebar_panel,  // "explorer"/"search"/"outline"/"results"
     opened_folder,
     search_extensions,
     window: WindowState,
@@ -584,6 +585,10 @@ opened_folder, folder_entries, expanded_folders,
 folder_filter_query, folder_filter_cache,
 folder_filter_dirty,          // 200 ms debounce for the filter tree walk
 search_results, search_extensions, find_in_files_visible,
+search_dir, search_recursive,
+search_rx, search_cancel,     // background find-in-files worker (§6;
+                              // backend options & `ignore`-crate migration
+                              // notes in next-steps.md)
 
 // Markdown preview (§4.8) — transient, never persisted
 markdown_preview_visible: bool,
@@ -631,9 +636,10 @@ word_wrap, highlight_current_line, font_size,
 enabled when a folder is open) sets it `false` and clears
 `opened_folder`/`folder_entries`/`expanded_folders`/`search_results`/the
 folder filter cache. `Ctrl+Shift+L` / View → Sidebar still toggle it manually
-at any time, independent of folder state, for the Search/Outline panels. If
-you're chasing a "why is the sidebar hidden/shown" bug, look here first, not
-at session restore.
+at any time, independent of folder state, for the Search/Outline/Results
+panels, and the ✕ button at the right of the sidebar tab row hides it too
+(workspace folder stays open). If you're chasing a "why is the sidebar
+hidden/shown" bug, look here first, not at session restore.
 
 ### 4.3 `update()` flow per frame
 
@@ -849,11 +855,36 @@ before touching this file again:
    `bash`/`shell`→`sh`, `kotlin`→`kt`) on a throwaway clone of the document
    text before handing it to the renderer — the real document is never
    touched. It's a small hand-rolled fence-state tracker (open/close, 3+
-   backtick-or-tilde run, <4-space indent per CommonMark), covered by 7 unit
+   backtick-or-tilde run, <4-space indent per CommonMark), covered by unit
    tests in the same file (including "don't rewrite something that merely
-   *looks* like a fence inside an already-open block" and the
-   ` ```rust,ignore ` doc-test convention). Add new language mappings to the
+   *looks* like a fence inside an already-open block", the
+   ` ```rust,ignore ` doc-test convention, and the closing-fence-length rule
+   from bug 4 below). Add new language mappings to the
    `mapped_lang` match arm as needed — it's a pure, easily-tested function.
+
+Three more bugs were found and fixed in a later pass:
+
+4. **Wrong closing-fence rule in `normalize_fence_languages`.** It treated
+   any run of 3+ fence chars as a closing fence, but CommonMark requires the
+   closer to be *at least as long as* the opener — so a ` ``` ` line *inside*
+   a ````rust block (content, not a closer) ended the fence early and could
+   get later content lines wrongly rewritten. Fixed by tracking the opening
+   run length (`fence_len`) and only closing on `run >= fence_len`; covered by
+   `short_fence_line_does_not_close_a_longer_fence` and
+   `closing_fence_may_be_longer_than_opening`.
+5. **Stale shortcut hint after rebinding.** The preview header and View-menu
+   label hardcoded `Ctrl+Shift+V`, but keybindings are user-configurable via
+   `keybindings.toml`. Fixed via the inverse lookup
+   `KeyBindings::chord_for_action()` (`nr-config/src/keybindings.rs`), used by
+   both `markdown_preview.rs` and `menu_bar.rs`; falls back to a View-menu
+   hint when the action is unbound.
+6. **Per-frame re-normalization.** `normalize_fence_languages` ran (and
+   allocated a full copy) every frame. Fixed with a revision-keyed cache,
+   `markdown_norm_cache: Option<(DocumentId, usize, String)>` in `app.rs` —
+   same pattern as `find_text_cache`: the scan re-runs only when the
+   document's revision changes. Because the cached `&str` borrows `self`
+   while `CommonMarkViewer` needs `&mut CommonMarkCache`, the viewer cache is
+   `std::mem::take`n for the render scope and restored right after.
 
 **Text/heading sizing**: reuses `self.font_size` (the same value the editor's
 own Zoom In/Out/Reset already control — Ctrl+=/Ctrl+-/Ctrl+0) rather than
@@ -929,8 +960,12 @@ ToastKind::Success | Info | Warning | Error)`.
   `editor_view.rs::handle_editor_input`; `keybindings.toml` only remaps the
   global actions dispatched via `app_actions.rs`. The Markdown preview's
   PageUp/PageDown handling is a separate, independent hardcoded path (§4.8).
-- **Find-in-files runs on the UI thread** (results capped at 1000 matches);
-  large-project searches can still block briefly.
+- **Find-in-files runs on a background worker thread** (`run_folder_search` in
+  `app.rs`): matches stream over an `mpsc` channel into `search_results`,
+  drained 200 per frame by `poll_search_worker`, with an `AtomicBool` cancel
+  flag (new search / folder change / app exit). Results are still capped at
+  1000 matches. It is single-threaded per search — there is no parallel file
+  searching or gitignore awareness (that would be the `ignore`-crate upgrade).
 - **Markdown preview**: no image rendering, no clickable relative links to
   other local files, no live-preview-while-editing, no side-by-side split
   view — all deliberate v1 scope cuts, see §4.8's "Deliberately out of

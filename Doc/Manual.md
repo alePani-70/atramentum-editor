@@ -323,8 +323,9 @@ modified, and the next save writes the file in the newly selected encoding.
 The sidebar is hidden by default. It appears automatically as soon as a folder
 is opened, and it is hidden again when the folder is closed.
 
-Toggle the sidebar at any time with **Ctrl+Shift+L** or View → Sidebar. This
-lets you force the sidebar on or off regardless of whether a folder is open.
+Toggle the sidebar at any time with **Ctrl+Shift+L** or View → Sidebar, or click
+the **✕** button at the right end of the sidebar's tab row. This lets you force
+the sidebar on or off regardless of whether a folder is open.
 
 ### Explorer panel
 
@@ -333,12 +334,21 @@ appears in the Explorer panel.  Close the workspace with File → Close Folder;
 this also hides the sidebar.  Click a directory to expand it; click a file to
 open it in a new tab.
 
-### Search panel
+### Search panel and Find in Files
 
-The Search panel (accessible from the sidebar) lets you search across all files
-in the open folder.  Type a query, optionally filter by extension (e.g. `*.rs`),
-and press Enter.  Results show the file name, line number, and a preview of the
-matching line.  Click a result to jump to that position.
+Open the Find in Files dialog with **Ctrl+Shift+F**.  Type a query and press
+Enter.  The dialog lets you:
+
+- **Folder** — choose the directory to search (defaults to the open folder);
+  use the **...** button to browse for a different directory.
+- **Search subfolders** — also search child directories (on by default).
+- **File types** — by default all supported source and text files are
+  searched.  Add extra types as a comma-separated list (e.g. `ini,gxp`),
+  or enter `*` to search every file.
+
+Results are shown in the **Results** tab of the sidebar as they are found
+(the search runs in the background): the file name, line number, and a
+preview of the matching line.  Click a result to jump to that position.
 
 ---
 

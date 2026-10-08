@@ -94,7 +94,15 @@ impl NotepadRustApp {
             Action::FindNext => self.find_next(),
             Action::FindPrevious => self.find_previous(),
             Action::GoToLine => self.goto_line_visible = true,
-            Action::FindInFiles => self.find_in_files_visible = true,
+            Action::FindInFiles => {
+                // Default the search directory to the opened folder.
+                if self.search_dir.is_empty() {
+                    if let Some(ref folder) = self.opened_folder {
+                        self.search_dir = folder.to_string_lossy().to_string();
+                    }
+                }
+                self.find_in_files_visible = true;
+            }
 
             // View
             Action::ToggleSidebar => {
