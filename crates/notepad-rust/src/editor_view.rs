@@ -328,6 +328,7 @@ impl NotepadRustApp {
             // Get document info needed for rendering
             let total_lines = self.documents[&doc_id].line_count().max(1);
             let line_height = self.font_size * 1.4;
+            let font_size = self.font_size;
             let language_id = self.documents[&doc_id].language_id.clone();
 
             // Create a scrollable area for the editor.
@@ -368,14 +369,26 @@ impl NotepadRustApp {
                         8.0
                     };
 
-                    // Monospace character width — needed for click-to-column and content width.
+                    // Monospace character pitch — used for word-wrap columns and the
+                    // content width. egui rounds the pen advance to whole physical
+                    // pixels but a galley's width ends at the last glyph's *unrounded*
+                    // advance, so a single-glyph galley is slightly wider than the
+                    // real pitch. Take the difference of two measurements to get the
+                    // true per-character advance.
                     let char_width = {
-                        let fid = egui::FontId::monospace(self.font_size);
-                        ui.painter()
-                            .layout("M".to_string(), fid, egui::Color32::WHITE, f32::INFINITY)
-                            .rect
-                            .width()
-                            .max(1.0)
+                        let fid = egui::FontId::monospace(font_size);
+                        let measure = |s: &str| {
+                            ui.painter()
+                                .layout(
+                                    s.to_string(),
+                                    fid.clone(),
+                                    egui::Color32::WHITE,
+                                    f32::INFINITY,
+                                )
+                                .rect
+                                .width()
+                        };
+                        (measure("MM") - measure("M")).max(1.0)
                     };
 
                     // Wrap width in characters (monospace approximation).
@@ -602,6 +615,17 @@ impl NotepadRustApp {
                                 .rect_filled(highlight_rect, 0.0, current_line_bg);
                         }
 
+                        // Lay out the whole row as one galley. The selection
+                        // highlight, the painted text and the caret below all read
+                        // glyph positions from this same galley, so they cannot
+                        // disagree with each other (see SyntaxHighlighter::layout_line).
+                        let galley = highlighter.layout_line(
+                            ui,
+                            row_text,
+                            language_id.as_deref(),
+                            font_size,
+                        );
+
                         // Render text selection highlight
                         if has_selection {
                             let line_start = doc.line_start_byte(row.line);
@@ -620,16 +644,12 @@ impl NotepadRustApp {
                                     highlight_end.saturating_sub(row_start_abs),
                                 );
 
-                                let text_before_sel = &row_text[..sel_start_in_row];
-                                let selected_text = &row_text[sel_start_in_row..sel_end_in_row];
-
-                                let sel_prefix_width =
-                                    prefix_width(ui, text_before_sel, self.font_size);
-                                let sel_width = prefix_width(ui, selected_text, self.font_size);
+                                let sel_x0 = galley_x_at_byte(&galley, sel_start_in_row);
+                                let sel_x1 = galley_x_at_byte(&galley, sel_end_in_row);
 
                                 let highlight_rect = egui::Rect::from_min_size(
-                                    ui.cursor().min + egui::vec2(text_x + sel_prefix_width, line_y),
-                                    egui::vec2(sel_width, line_height),
+                                    ui.cursor().min + egui::vec2(text_x + sel_x0, line_y),
+                                    egui::vec2(sel_x1 - sel_x0, line_height),
                                 );
                                 ui.painter().rect_filled(highlight_rect, 0.0, selection_bg);
                             }
@@ -639,13 +659,7 @@ impl NotepadRustApp {
                         let text_pos = ui.cursor().min + egui::vec2(text_x, line_y + 2.0);
 
                         if !row_text.is_empty() {
-                            highlighter.render_line(
-                                ui,
-                                text_pos,
-                                row_text,
-                                language_id.as_deref(),
-                                self.font_size,
-                            );
+                            ui.painter().galley(text_pos, galley.clone());
                         }
 
                         // Draw cursor on the row that contains it.
@@ -655,11 +669,7 @@ impl NotepadRustApp {
                             && cursor_col <= row.end_byte
                         {
                             let col_in_row = cursor_col.saturating_sub(row.start_byte);
-                            let safe_col =
-                                floor_char_boundary(row_text, col_in_row.min(row_text.len()));
-                            let text_before_cursor = &row_text[..safe_col];
-                            let cursor_x =
-                                text_x + prefix_width(ui, text_before_cursor, self.font_size);
+                            let cursor_x = text_x + galley_x_at_byte(&galley, col_in_row);
                             let cursor_y = line_y + 2.0;
                             let cursor_height = self.font_size * 1.2;
 
@@ -701,8 +711,13 @@ impl NotepadRustApp {
                                 let display_text =
                                     line_text.trim_end_matches('\n').trim_end_matches('\r');
                                 let row_text = &display_text[row.start_byte..row.end_byte];
-                                let col_in_row =
-                                    pixel_to_byte_col(row_text, click_x_in_text, char_width);
+                                let galley = highlighter.layout_line(
+                                    ui,
+                                    row_text,
+                                    language_id.as_deref(),
+                                    font_size,
+                                );
+                                let col_in_row = galley_byte_col_at_x(&galley, click_x_in_text);
                                 let byte_col = row.start_byte + col_in_row;
                                 let pos = line_start + byte_col;
                                 let (word_start, word_end) = doc.word_range_at(pos);
@@ -733,8 +748,13 @@ impl NotepadRustApp {
                                 let display_text =
                                     line_text.trim_end_matches('\n').trim_end_matches('\r');
                                 let row_text = &display_text[row.start_byte..row.end_byte];
-                                let col_in_row =
-                                    pixel_to_byte_col(row_text, click_x_in_text, char_width);
+                                let galley = highlighter.layout_line(
+                                    ui,
+                                    row_text,
+                                    language_id.as_deref(),
+                                    font_size,
+                                );
+                                let col_in_row = galley_byte_col_at_x(&galley, click_x_in_text);
                                 let byte_col = row.start_byte + col_in_row;
                                 doc.set_cursor_line_col(row.line, byte_col);
                             }
@@ -760,8 +780,13 @@ impl NotepadRustApp {
                                 let display_text =
                                     line_text.trim_end_matches('\n').trim_end_matches('\r');
                                 let row_text = &display_text[row.start_byte..row.end_byte];
-                                let col_in_row =
-                                    pixel_to_byte_col(row_text, click_x_in_text, char_width);
+                                let galley = highlighter.layout_line(
+                                    ui,
+                                    row_text,
+                                    language_id.as_deref(),
+                                    font_size,
+                                );
+                                let col_in_row = galley_byte_col_at_x(&galley, click_x_in_text);
                                 let byte_col = row.start_byte + col_in_row;
                                 let pos = line_start + byte_col;
                                 doc.set_selections(vec![nr_core::Selection::new(pos, pos)]);
@@ -785,8 +810,13 @@ impl NotepadRustApp {
                                 let display_text =
                                     line_text.trim_end_matches('\n').trim_end_matches('\r');
                                 let row_text = &display_text[row.start_byte..row.end_byte];
-                                let col_in_row =
-                                    pixel_to_byte_col(row_text, click_x_in_text, char_width);
+                                let galley = highlighter.layout_line(
+                                    ui,
+                                    row_text,
+                                    language_id.as_deref(),
+                                    font_size,
+                                );
+                                let col_in_row = galley_byte_col_at_x(&galley, click_x_in_text);
                                 let byte_col = row.start_byte + col_in_row;
                                 let pos = line_start + byte_col;
                                 doc.set_primary_head(pos);
@@ -855,11 +885,13 @@ impl NotepadRustApp {
                         let row = &rows[cursor_row];
                         let row_text = &display_text[row.start_byte..row.end_byte];
                         let col_in_row = cursor_col.saturating_sub(row.start_byte);
-                        let safe_col =
-                            floor_char_boundary(row_text, col_in_row.min(row_text.len()));
-                        let text_before_cursor = &row_text[..safe_col];
-                        let cursor_x =
-                            text_x + prefix_width(ui, text_before_cursor, self.font_size);
+                        let galley = highlighter.layout_line(
+                            ui,
+                            row_text,
+                            language_id.as_deref(),
+                            font_size,
+                        );
+                        let cursor_x = text_x + galley_x_at_byte(&galley, col_in_row);
                         let cursor_y = cursor_row as f32 * line_height + 2.0;
                         let cursor_height = self.font_size * 1.2;
 
@@ -880,8 +912,10 @@ impl NotepadRustApp {
                         // clipped by the viewport-culling rounding in this same function).
                         const SCROLL_MARGIN_LINES: f32 = 3.0;
                         const SCROLL_MARGIN_X: f32 = 40.0;
-                        let padded_rect = cursor_rect
-                            .expand2(egui::vec2(SCROLL_MARGIN_X, SCROLL_MARGIN_LINES * line_height));
+                        let padded_rect = cursor_rect.expand2(egui::vec2(
+                            SCROLL_MARGIN_X,
+                            SCROLL_MARGIN_LINES * line_height,
+                        ));
                         ui.scroll_to_rect(padded_rect, None);
                     }
 
@@ -1180,34 +1214,47 @@ fn hex_to_color32(hex: &str) -> Option<egui::Color32> {
     }
 }
 
-/// Measure the pixel width of a text prefix using a monospace font.
-/// Centralises the layout() call used for both cursor drawing and auto-scroll.
-fn prefix_width(ui: &egui::Ui, text: &str, font_size: f32) -> f32 {
-    if text.is_empty() {
+/// X offset (in points, relative to the galley origin) of the caret placed
+/// before the glyph that starts at UTF-8 byte `byte` of the laid-out row.
+///
+/// Reads the actual glyph positions egui computed, so the result matches the
+/// painted text exactly (including egui's per-glyph pixel rounding and any
+/// fallback-font glyphs with a non-monospace advance). A `byte` at or past
+/// the end of the row yields the position after the last glyph.
+fn galley_x_at_byte(galley: &egui::Galley, byte: usize) -> f32 {
+    let Some(row) = galley.rows.first() else {
         return 0.0;
+    };
+    let mut b = 0;
+    for glyph in &row.glyphs {
+        if b >= byte {
+            return glyph.pos.x;
+        }
+        b += glyph.chr.len_utf8();
     }
-    let font_id = egui::FontId::monospace(font_size);
-    ui.painter()
-        .layout(
-            text.to_string(),
-            font_id,
-            egui::Color32::WHITE,
-            f32::INFINITY,
-        )
-        .rect
-        .width()
+    row.rect.max.x
 }
 
-/// Convert a pixel x-offset within a line to a BYTE column, rounding to the
-/// nearest character. Correct for multibyte UTF-8 lines (char count != byte
-/// offset) — the caller gets a valid char boundary by construction.
-fn pixel_to_byte_col(display_text: &str, x_in_text: f32, char_width: f32) -> usize {
-    let char_col = ((x_in_text / char_width) + 0.5).max(0.0) as usize;
-    display_text
-        .char_indices()
-        .nth(char_col)
-        .map(|(i, _)| i)
-        .unwrap_or(display_text.len())
+/// Convert an x offset (in points, relative to the galley origin) to the
+/// UTF-8 byte column of the nearest caret position in the laid-out row.
+/// The inverse of [`galley_x_at_byte`]; always returns a char boundary.
+fn galley_byte_col_at_x(galley: &egui::Galley, x: f32) -> usize {
+    let Some(row) = galley.rows.first() else {
+        return 0;
+    };
+    let mut b = 0;
+    for (i, glyph) in row.glyphs.iter().enumerate() {
+        let start = glyph.pos.x;
+        let end = row
+            .glyphs
+            .get(i + 1)
+            .map_or(row.rect.max.x, |next| next.pos.x);
+        if x < (start + end) * 0.5 {
+            return b;
+        }
+        b += glyph.chr.len_utf8();
+    }
+    b
 }
 
 /// Return the largest byte index ≤ `byte` that falls on a UTF-8 char boundary in `s`.
@@ -1308,5 +1355,85 @@ mod tests {
         assert_eq!(row_index_for_col(&rows, &line_first_row, 0, 5), 1);
         assert_eq!(row_index_for_col(&rows, &line_first_row, 0, 8), 1);
         assert_eq!(row_index_for_col(&rows, &line_first_row, 1, 2), 2);
+    }
+
+    fn test_fonts() -> egui::text::Fonts {
+        egui::text::Fonts::new(1.0, 2048, egui::FontDefinitions::default())
+    }
+
+    /// A long, heavily tokenized HTML-ish line with multibyte glyphs, like the
+    /// minified markup that exposed the caret drift.
+    fn long_html_line() -> String {
+        r#"<div class="css-g5y9jx" style="width:38px;height:24px">&bull;••••</div>"#.repeat(60)
+    }
+
+    #[test]
+    fn galley_caret_and_click_round_trip_on_long_tokenized_line() {
+        let line = long_html_line();
+        let manager = nr_theme::ThemeManager::new();
+        let h = SyntaxHighlighter::from_theme(manager.active_theme());
+        let galley = test_fonts().layout_job(h.layout_job(&line, Some("html"), 14.0));
+
+        // Single row, one glyph per char: the helpers rely on both.
+        assert_eq!(galley.rows.len(), 1);
+        assert_eq!(galley.rows[0].glyphs.len(), line.chars().count());
+
+        let mut last_x = -1.0f32;
+        for (i, (byte, _)) in line
+            .char_indices()
+            .chain(std::iter::once((line.len(), ' ')))
+            .enumerate()
+        {
+            let x = galley_x_at_byte(&galley, byte);
+            assert!(x > last_x, "caret x must advance at char {i}");
+            last_x = x;
+            if let Some(glyph) = galley.rows[0].glyphs.get(i) {
+                assert_eq!(
+                    x, glyph.pos.x,
+                    "caret must sit on the painted glyph at char {i}"
+                );
+            }
+            // Clicking exactly where the caret is drawn, or slightly to either
+            // side of it, must map back to the same byte column.
+            assert_eq!(
+                galley_byte_col_at_x(&galley, x),
+                byte,
+                "round trip at char {i}"
+            );
+            assert_eq!(galley_byte_col_at_x(&galley, x + 1.0), byte);
+            assert_eq!(galley_byte_col_at_x(&galley, x - 1.0), byte);
+        }
+    }
+
+    #[test]
+    fn galley_click_clamps_to_row_ends() {
+        let manager = nr_theme::ThemeManager::new();
+        let h = SyntaxHighlighter::from_theme(manager.active_theme());
+        let galley = test_fonts().layout_job(h.layout_job("héllo wörld", None, 14.0));
+        assert_eq!(galley_byte_col_at_x(&galley, -50.0), 0);
+        assert_eq!(galley_byte_col_at_x(&galley, 10_000.0), "héllo wörld".len());
+
+        let empty = test_fonts().layout_job(h.layout_job("", None, 14.0));
+        assert_eq!(galley_byte_col_at_x(&empty, 5.0), 0);
+        assert_eq!(galley_x_at_byte(&empty, 0), 0.0);
+    }
+
+    #[test]
+    fn single_galley_matches_whole_string_layout() {
+        // The colored, per-token job must place glyphs exactly where a plain
+        // single-string layout of the same text would — no seams between tokens.
+        let line = long_html_line();
+        let manager = nr_theme::ThemeManager::new();
+        let h = SyntaxHighlighter::from_theme(manager.active_theme());
+        let fonts = test_fonts();
+        let colored = fonts.layout_job(h.layout_job(&line, Some("html"), 14.0));
+        let plain = fonts.layout_no_wrap(
+            line.clone(),
+            egui::FontId::monospace(14.0),
+            egui::Color32::WHITE,
+        );
+        for (a, b) in colored.rows[0].glyphs.iter().zip(&plain.rows[0].glyphs) {
+            assert_eq!(a.pos.x, b.pos.x);
+        }
     }
 }

@@ -85,32 +85,56 @@ impl SyntaxHighlighter {
         tokens
     }
 
-    /// Render a line of text with syntax coloring
-    pub fn render_line(
+    /// Lay out a line of text with syntax coloring as a single galley.
+    ///
+    /// The whole row goes through one `LayoutJob` with a colored section per
+    /// token. This matters for cursor accuracy: egui rounds the pen position
+    /// to whole physical pixels after each glyph but reports a galley's width
+    /// from the last glyph's *unrounded* advance, so painting one galley per
+    /// token and summing their widths drifts right by a fraction of a pixel
+    /// per token. On a long minified line with hundreds of tokens that drift
+    /// reaches several characters. One galley has no per-token seams, and the
+    /// editor derives caret, selection and click positions from its glyphs so
+    /// all of them agree with what is drawn.
+    pub fn layout_line(
         &self,
-        ui: &mut egui::Ui,
-        pos: egui::Pos2,
+        ui: &egui::Ui,
         line: &str,
         language: Option<&str>,
         font_size: f32,
-    ) {
+    ) -> std::sync::Arc<egui::Galley> {
+        let job = self.layout_job(line, language, font_size);
+        // egui memoizes galleys keyed by the job's hash, so repeated frames
+        // (and the editor's repeated lookups within a frame) are cheap.
+        ui.fonts(|f| f.layout_job(job))
+    }
+
+    /// Build the single-row `LayoutJob` behind [`layout_line`](Self::layout_line):
+    /// one colored section per token, no wrapping.
+    pub fn layout_job(
+        &self,
+        line: &str,
+        language: Option<&str>,
+        font_size: f32,
+    ) -> egui::text::LayoutJob {
         let tokens = self.tokens_for(line, language);
         let font_id = egui::FontId::monospace(font_size);
 
-        let mut current_x = pos.x;
-
+        let mut job = egui::text::LayoutJob::default();
+        job.wrap.max_width = f32::INFINITY;
+        job.break_on_newline = false;
         for token in tokens.iter() {
-            let color = self.color_for(token.token_type);
-            // egui memoizes galley layout keyed by (text, font, color, wrap),
-            // so repeated frames are cheap; the clone is required because
-            // LayoutJob owns its text.
-            let galley =
-                ui.painter()
-                    .layout(token.text.clone(), font_id.clone(), color, f32::INFINITY);
-            let width = galley.rect.width();
-            ui.painter().galley(egui::pos2(current_x, pos.y), galley);
-            current_x += width;
+            job.append(
+                &token.text,
+                0.0,
+                egui::TextFormat {
+                    font_id: font_id.clone(),
+                    color: self.color_for(token.token_type),
+                    ..Default::default()
+                },
+            );
         }
+        job
     }
 
     /// Tokenize a line of text into colored segments
