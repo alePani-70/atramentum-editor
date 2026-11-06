@@ -362,6 +362,8 @@ impl NotepadRustApp {
                                 "Go",
                                 "PHP",
                                 "Prolog",
+                                "StringTemplate",
+                                "GeneXus",
                             ];
                             for lang in &langs {
                                 if ui.button(*lang).clicked() {

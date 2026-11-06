@@ -117,6 +117,10 @@ pub fn detect_language_id(path: &std::path::Path) -> Option<String> {
             "go" => "go".to_string(),
             "php" => "php".to_string(),
             "rb" => "ruby".to_string(),
+            // StringTemplate group files (GeneXus / ANTLR templates)
+            "stg" => "stringtemplate".to_string(),
+            // GeneXus property definitions
+            "gxp" => "genexus".to_string(),
             _ => ext.to_lowercase(),
         })
 }
@@ -1310,6 +1314,16 @@ mod tests {
         assert_eq!(
             detect_language_id(Path::new("x.WeIrD")),
             Some("weird".to_string())
+        );
+        // DSLs: StringTemplate group files and GeneXus property definitions.
+        // .gxp matching is case-insensitive (e.g. GENERAL.GXP).
+        assert_eq!(
+            detect_language_id(Path::new("GrpcService.stg")),
+            Some("stringtemplate".to_string())
+        );
+        assert_eq!(
+            detect_language_id(Path::new("GENERAL.GXP")),
+            Some("genexus".to_string())
         );
     }
 

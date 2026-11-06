@@ -267,6 +267,9 @@ impl SyntaxHighlighter {
         );
         if (text.starts_with("//") && slash_slash_comment)
             || text.starts_with("#") && matches!(lang, "python" | "yaml" | "ruby" | "toml" | "php")
+            // StringTemplate group files and GeneXus property definitions
+            // both use // line comments.
+            || text.starts_with("//") && matches!(lang, "stg" | "stringtemplate" | "gxp" | "genexus")
         {
             return Some((
                 Token {
@@ -302,6 +305,61 @@ impl SyntaxHighlighter {
                 },
                 "",
             ));
+        }
+
+        // StringTemplate $...$ template expressions. The whole span between
+        // (and including) the delimiters is one keyword token, so the
+        // template logic stands out from the generated target-language text
+        // around it. `\$` does not close the expression.
+        if matches!(lang, "stg" | "stringtemplate") && text.starts_with('$') {
+            let mut chars = text[1..].char_indices().peekable();
+            while let Some((i, ch)) = chars.next() {
+                if ch == '\\' {
+                    chars.next(); // Skip escaped character
+                } else if ch == '$' {
+                    let end = i + 2; // +1 for text[1..] offset, +1 for inclusive
+                    let expr = &text[..end];
+                    return Some((
+                        Token {
+                            text: expr.to_string(),
+                            token_type: "keyword",
+                        },
+                        &text[end..],
+                    ));
+                }
+            }
+            // Unclosed expression – color the rest of the line
+            return Some((
+                Token {
+                    text: text.to_string(),
+                    token_type: "keyword",
+                },
+                "",
+            ));
+        }
+
+        // GeneXus $IDENT macro references, e.g. CUSTOM($PROP_CT_Generator_All).
+        // Unlike StringTemplate these are not paired delimiters: `$` followed
+        // by an identifier, terminated by any non-identifier character.
+        if matches!(lang, "gxp" | "genexus") && text.starts_with('$') {
+            let ident_len = text[1..]
+                .chars()
+                .take_while(|c| c.is_alphanumeric() || *c == '_')
+                .count();
+            if ident_len > 0 {
+                let end = text
+                    .char_indices()
+                    .nth(1 + ident_len)
+                    .map(|(i, _)| i)
+                    .unwrap_or(text.len());
+                return Some((
+                    Token {
+                        text: text[..end].to_string(),
+                        token_type: "type",
+                    },
+                    &text[end..],
+                ));
+            }
         }
 
         // Prolog $...$ strings
@@ -430,6 +488,20 @@ impl SyntaxHighlighter {
                     "variable"
                 } else {
                     "constant"
+                }
+            } else if matches!(lang, "gxp" | "genexus") {
+                // Defined constants: `_DISPLAY_NAME`, `PROP_CT_*`, `NOT_SHOW`,
+                // `KMWEXPORT`, … i.e. anything underscore-led or ALL_CAPS,
+                // as opposed to camelCase property ids like `idDependencyType`.
+                let first_char = ident.chars().next().unwrap();
+                if first_char == '_'
+                    || ident
+                        .chars()
+                        .all(|c| c.is_ascii_uppercase() || c.is_ascii_digit() || c == '_')
+                {
+                    "type"
+                } else {
+                    "text"
                 }
             } else {
                 "text" // Default, could be variable
@@ -948,6 +1020,49 @@ impl SyntaxHighlighter {
                 "null",
             ],
             "toml" => &["true", "false"],
+            // StringTemplate group-file directives that appear at line
+            // start, outside any `$…$` expression span (the expression
+            // keywords `$if/$endif$/…` are already one keyword token via
+            // the span matcher, as is `separator=…` inside an expression).
+            "stg" | "stringtemplate" => &[
+                "delimiters", "implements", "extends", "import", "group",
+            ],
+            // GeneXus property-definition (.gxp) directives and condition
+            // operators. Keywords are uppercase in these files.
+            "gxp" | "genexus" => &[
+                "DEFINES_FILE",
+                "DEF_INCLUDE",
+                "ONLY_DEFINITION",
+                "DEPENDENCY",
+                "INITIAL_VALUE",
+                "DYN_COMBO",
+                "METADATA",
+                "OUTPUT",
+                "DEFINES",
+                "DEFAULT",
+                "BOOLEAN",
+                "INTEGER",
+                "CUSTOM",
+                "COMBO",
+                "GROUP",
+                "APPLY",
+                "RULE",
+                "NAME",
+                "DESC",
+                "DATA",
+                "TEXT",
+                "COLOR",
+                "ALIAS",
+                "OLDID",
+                "MAIN",
+                "OPTION",
+                "REFID",
+                "AND",
+                "NOT",
+                "OR",
+                "TRUE",
+                "FALSE",
+            ],
             "css" => &[
                 // At-rule names and value keywords. Hyphenated compounds come
                 // before their prefixes: `-` is a word boundary in this
@@ -1513,5 +1628,64 @@ mod tests {
                 .any(|t| t.text == "inline-block" && t.token_type == "keyword"),
             "inline-block should be one keyword token: {css2:?}"
         );
+    }
+
+    #[test]
+    fn stringtemplate_and_genexus_tables() {
+        let h = highlighter();
+
+        // StringTemplate: a `$…$` expression is one keyword token.
+        for lang in ["stg", "stringtemplate"] {
+            let expr = h.tokens_for("$if(api.HasGAM)$x$endif$", Some(lang));
+            assert!(
+                expr.iter()
+                    .any(|t| t.text == "$if(api.HasGAM)$" && t.token_type == "keyword"),
+                "$if(…)$ should be one keyword token: {expr:?}"
+            );
+            // `\$` does not close the expression.
+            let esc = h.tokens_for("$a.\\$b$", Some(lang));
+            assert!(
+                esc.iter()
+                    .any(|t| t.text == "$a.\\$b$" && t.token_type == "keyword"),
+                "escaped $ stays inside the expression: {esc:?}"
+            );
+            // // line comments.
+            let comment = h.tokens_for("// template note", Some(lang));
+            assert!(
+                comment.iter().any(|t| t.token_type == "comment"),
+                "// should be a comment in {lang}: {comment:?}"
+            );
+            // Group-file directive.
+            assert!(h.try_match_keyword("group", lang).is_some());
+        }
+
+        // GeneXus: directives, macro references, and constants.
+        for lang in ["gxp", "genexus"] {
+            assert!(h.try_match_keyword("CUSTOM", lang).is_some());
+            assert!(h.try_match_keyword("DEFAULT", lang).is_some());
+            // $PROP_CT_* macro reference is one type token.
+            let mac = h.tokens_for("CUSTOM($PROP_CT_Generator_All)", Some(lang));
+            assert!(
+                mac.iter()
+                    .any(|t| t.text == "$PROP_CT_Generator_All" && t.token_type == "type"),
+                "$PROP_CT_* should be one type token: {mac:?}"
+            );
+            // Underscore-led / ALL_CAPS defined constants are type tokens;
+            // camelCase property ids stay plain text.
+            let ids = h.tokens_for("_DISPLAY_NAME NAME=idGen", Some(lang));
+            assert!(
+                ids.iter()
+                    .any(|t| t.text == "_DISPLAY_NAME" && t.token_type == "type"),
+                "_DISPLAY_NAME should be a type token: {ids:?}"
+            );
+            assert!(
+                ids.iter()
+                    .any(|t| t.text == "idGen" && t.token_type == "text"),
+                "idGen should stay plain text: {ids:?}"
+            );
+            // // line comments.
+            let comment = h.tokens_for("// definicion de propiedades", Some(lang));
+            assert!(comment.iter().any(|t| t.token_type == "comment"));
+        }
     }
 }

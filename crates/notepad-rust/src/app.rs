@@ -39,7 +39,7 @@ const MAX_SEARCH_RESULTS: usize = 1000;
 /// File types searched by find-in-files when the extensions field is left at
 /// its default: the supported source files plus common plain-text files.
 /// Users can add more types (e.g. `ini,gxp`) in the Find in Files dialog.
-pub const DEFAULT_SEARCH_EXTENSIONS: &str = "rs,c,cc,cpp,cxx,h,hpp,java,cs,py,js,ts,jsx,tsx,json,yaml,yml,xml,toml,html,htm,css,md,go,php,rb,ari,spc,sp0,txt,log,csv";
+pub const DEFAULT_SEARCH_EXTENSIONS: &str = "rs,c,cc,cpp,cxx,h,hpp,java,cs,py,js,ts,jsx,tsx,json,yaml,yml,xml,toml,html,htm,css,md,go,php,rb,ari,spc,sp0,stg,gxp,txt,log,csv";
 
 /// A search result in find-in-files
 #[derive(Debug, Clone)]

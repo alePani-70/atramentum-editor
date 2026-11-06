@@ -323,3 +323,69 @@ font bundle); `✕`, `×`, `✖` and friends are not guaranteed to render.
 `master` = `4c5537e` = tag `v0.3.0`, pushed. Working tree clean apart from
 this notes update; the generated `notepad-rust-windows.zip` is covered by
 the `*.zip` rule in `.gitignore`.
+
+
+---
+
+# Session Notes — 2026-10-31
+
+Syntax highlighting for two GeneXus-related DSLs, driven by real-world file
+samples (`RestDLTemplates/*.stg`, `Definitions/*.gxp`).
+
+## StringTemplate group files (`.stg` → `stringtemplate`)
+
+- `detect_language_id` maps `.stg` to `stringtemplate`.
+- The tokenizer emits each `$…$` template-expression span as **one keyword
+  token** (escaped `\$` does not close it), so template logic pops out of the
+  generated C#/Java text around it. Group-file directives
+  (`group`, `delimiters`, `import`, `extends`, `implements`) are keywords;
+  `name(args)::=<<` definitions get function color via the existing
+  identifier-followed-by-`(` rule. `//` and `/* … */` comments.
+
+## GeneXus property definitions (`.gxp` → `genexus`)
+
+- `detect_language_id` maps `.gxp` to `genexus` (case-insensitive —
+  `GENERAL.GXP` works).
+- Uppercase directives (`CUSTOM`, `DEFAULT`, `DEF_INCLUDE`, `DEFINES_FILE`,
+  `COMBO`, `DYN_COMBO`, `BOOLEAN`, `INTEGER`, `METADATA`, `ONLY_DEFINITION`,
+  `DEPENDENCY`, …) and `TRUE`/`FALSE`/`AND`/`OR`/`NOT` are keywords.
+- `$IDENT` macro references (`CUSTOM($PROP_CT_Generator_All)`) are one type
+  token; defined constants — underscore-led or ALL_CAPS identifiers
+  (`_DISPLAY_NAME`, `NOT_SHOW`, `KMWEXPORT`, …) — are type tokens via an
+  identifier-branch heuristic; camelCase ids (`idGen`) stay plain text.
+- `//` line comments.
+
+## Integration + tests
+
+- Language → Programming submenu gains "StringTemplate" and "GeneXus"
+  (lowercased ids match the detector, same pattern as C++/C#).
+- `DEFAULT_SEARCH_EXTENSIONS` gains `stg,gxp`.
+- New tests: `stringtemplate_and_genexus_tables` (tokenizer) and
+  `.stg`/`.gxp` cases in `test_detect_language_id`.
+
+`cargo test --workspace` green (168 tests); `SPEC.md` and `README.md`
+updated (language-id table, §4.7 notes, feature list, test counts).
+
+## Tab context menu: Open Terminal Here
+
+New item after Explore Folder in the tab right-click menu
+(`editor_view.rs::open_in_terminal`, next to `open_in_explorer`): spawns
+`powershell -NoExit -Command Set-Location -LiteralPath <folder>`. Because
+the release binary is a windows-subsystem GUI app with no console, the
+spawned console process simply gets its own new window. Disabled for
+unsaved tabs, same as Copy Path / Explore Folder. macOS (`open -a
+Terminal`) and Linux (`x-terminal-emulator`) best-effort branches mirror
+`open_in_explorer`'s cfg layout, though the app is Windows-only. Manual §92
+/ README / SPEC §4.4 updated.
+
+### Prompt fix
+
+First test on a real file showed the prompt as
+`PS Microsoft.PowerShell.Core\FileSystem::\\?\C:\...>`: document paths
+come from `canonicalize` (verbatim `\\?\` form), and PowerShell turned
+that into a provider-qualified location. Fix: `terminal_cwd()` now runs the
+folder through the existing `display_path` verbatim-stripper before
+spawning (`Set-Location` gets plain `C:\…`, prompt reads
+`PS C:\…>`). Also normalizes `Path::parent`'s `Some("")` for bare file
+names to `None` so an empty `-LiteralPath` is never passed. Covered by
+`terminal_cwd_strips_verbatim_prefix`.

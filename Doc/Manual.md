@@ -100,9 +100,10 @@ Right-click a tab for more actions:
 | Close All | Close all tabs (asks for each unsaved one) |
 | Copy Path | Copy the file's full path to the clipboard |
 | Explore Folder | Open File Explorer at the file's folder |
+| Open Terminal Here | Open a PowerShell window at the file's folder |
 
-Copy Path and Explore Folder are greyed out for documents that have never been
-saved (there is no path on disk yet).
+Copy Path, Explore Folder, and Open Terminal Here are greyed out for documents
+that have never been saved (there is no path on disk yet).
 
 ### Recent files
 

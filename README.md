@@ -9,9 +9,10 @@ under `%APPDATA%`.
 
 - **Multi-document tabs** with unsaved-change indicators, full-path tooltips,
   and a context menu (Close / Close Others / Close All / Copy Path /
-  Explore Folder)
+  Explore Folder / Open Terminal Here)
 - **Syntax highlighting** for Rust, Python, JavaScript/TypeScript, Go, Java,
-  C/C++, C#, PHP, CSS, JSON, YAML, TOML, XML, HTML, SQL, Prolog, and Markdown
+  C/C++, C#, PHP, CSS, JSON, YAML, TOML, XML, HTML, SQL, Prolog, Markdown,
+  StringTemplate group files, and GeneXus property definitions
 - **Find and replace** with optional regex support
 - **Format document** — pretty-print JSON (key order preserved), XML, and
   HTML (`Alt+Shift+F`)

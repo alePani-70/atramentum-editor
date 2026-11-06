@@ -63,6 +63,59 @@ fn open_in_explorer(path: &std::path::Path) {
     }
 }
 
+/// Working directory a terminal should open in for `path`: the containing
+/// folder with the canonicalize `\\?\` verbatim prefix stripped. Passing a
+/// verbatim path to PowerShell makes it set its location to a
+/// provider-qualified path, so the prompt becomes
+/// `PS Microsoft.PowerShell.Core\FileSystem::\\?\C:\...>` instead of
+/// the plain `PS C:\...>`.
+fn terminal_cwd(path: &std::path::Path) -> Option<std::path::PathBuf> {
+    // `Path::parent` of a bare file name is `Some("")`, not `None` — an
+    // empty folder is useless for a shell, so treat it as absent.
+    let folder = path.parent()?;
+    if folder.as_os_str().is_empty() {
+        return None;
+    }
+    Some(std::path::PathBuf::from(display_path(folder)))
+}
+
+/// Open a terminal window at the folder containing `path`.
+fn open_in_terminal(path: &std::path::Path) {
+    let Some(folder) = terminal_cwd(path) else { return };
+    // The GUI binary has no console of its own, so spawning a console
+    // process gives it a fresh window. `-NoExit` keeps PowerShell open
+    // after the Set-Location completes.
+    #[cfg(windows)]
+    {
+        let _ = std::process::Command::new("powershell")
+            .args([
+                "-NoExit",
+                "-Command",
+                "Set-Location",
+                "-LiteralPath",
+            ])
+            .arg(&folder)
+            .spawn();
+    }
+    #[cfg(target_os = "macos")]
+    {
+        let _ = std::process::Command::new("open")
+            .args(["-a", "Terminal"])
+            .arg(folder)
+            .spawn();
+    }
+    #[cfg(all(unix, not(target_os = "macos")))]
+    {
+        let _ = std::process::Command::new("x-terminal-emulator")
+            .arg("-e")
+            .arg(format!(
+                "cd {} && exec $SHELL",
+                folder.to_string_lossy()
+            ))
+            .spawn();
+    }
+}
+
 impl NotepadRustApp {
     /// Render the tab bar below the toolbar
     pub fn tab_bar_content(&mut self, ui: &mut egui::Ui) {
@@ -259,6 +312,15 @@ impl NotepadRustApp {
                         {
                             if let Some(ref path) = full_path {
                                 open_in_explorer(path);
+                            }
+                            ui.close_menu();
+                        }
+                        if ui
+                            .add_enabled(has_path, egui::Button::new("Open Terminal Here"))
+                            .clicked()
+                        {
+                            if let Some(ref path) = full_path {
+                                open_in_terminal(path);
                             }
                             ui.close_menu();
                         }
@@ -1304,6 +1366,24 @@ fn ceil_char_boundary(s: &str, byte: usize) -> usize {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn terminal_cwd_strips_verbatim_prefix() {
+        // Document paths come from canonicalize (verbatim form); the shell
+        // must receive the plain form or its prompt shows the
+        // provider-qualified `FileSystem::\\?\...` location.
+        assert_eq!(
+            terminal_cwd(std::path::Path::new(r"\\?\C:\dev\file.txt")),
+            Some(std::path::PathBuf::from(r"C:\dev"))
+        );
+        assert_eq!(
+            terminal_cwd(std::path::Path::new(r"C:\dev\file.txt")),
+            Some(std::path::PathBuf::from(r"C:\dev"))
+        );
+        // A bare file name has no usable parent folder (Path::parent
+        // yields the empty path, which must not be passed to the shell).
+        assert_eq!(terminal_cwd(std::path::Path::new("file.txt")), None);
+    }
 
     #[test]
     fn display_path_strips_verbatim_prefix() {

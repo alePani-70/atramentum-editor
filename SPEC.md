@@ -38,9 +38,9 @@ cargo run -p notepad-rust
 ```
 
 Tests are embedded in each crate with `#[cfg(test)]` modules; there is no
-separate `tests/` directory. Workspace test count as of this writing: 159
-(`nr-core` 58, `notepad-rust` 26, `nr-search` 41, `nr-config` 12, `nr-theme` 5,
-`nr-format` 17 — run `cargo test --workspace 2>&1 | grep "test result:"` to
+separate `tests/` directory. Workspace test count as of this writing: 168
+(`nr-core` 58, `notepad-rust` 34, `nr-format` 41, `nr-search` 17,
+`nr-config` 13, `nr-theme` 5 — run `cargo test --workspace 2>&1 | grep "test result:"` to
 recheck).
 
 ## 2. Core conventions
@@ -317,6 +317,8 @@ pub enum LineEnding { Lf, Crlf, Cr }
 | `.php` | `php` |
 | `.rb` | `ruby` |
 | `.ari`/`.spc`/`.sp0` | `prolog` |
+| `.stg` | `stringtemplate` |
+| `.gxp` | `genexus` |
 | unknown | lowercased extension |
 
 The **Language menu** in the GUI lowercases the display name (e.g. `"C++"` →
@@ -690,7 +692,7 @@ into `config.settings`, sidebar state, and calls `config.save()`.
 | `app.rs` | `NotepadRustApp` struct & constructor; document lifecycle (`new_document`, `open_file`, `save_file`, `save_as_file`, `save_all_files`, `close_tab`/`force_close_tab`, `close_all_tabs`); folder/workspace lifecycle (`open_folder`, `close_folder`); atomic file writes; close/reload confirm state machines; find/replace engine glue (`find_next_from`, `replace_current`, `replace_all`); `format_document`; toast overlay (`show_toast`/`render_toast`); logic `update()`; global shortcuts; theme application; status messages. |
 | `menu_bar.rs` | Top menu bar (File/Edit/Search/View/Encoding/Language/Settings/Help); clipboard cut/copy/paste via `arboard`; recent-files menu; theme submenu; encoding/language submenus; View menu's Markdown Preview checkbox (disabled for non-Markdown docs). |
 | `app_toolbars.rs` | Toolbar icon buttons, including the Markdown Preview icon button (disabled for non-Markdown docs, same `ImageButton`/`add_enabled` pattern as Undo/Redo); find/replace bar UI; find-in-files dialog; go-to-line dialog; about dialog; preferences dialog. |
-| `editor_view.rs` | Tab bar rendering (hover tooltip with full path; context menu: Close / Close Others / Close All / Copy Path / Explore Folder, the last two disabled for unsaved docs); `editor_area` (gutter, visible-line rendering, selection/cursor painting) — starts with the Markdown-preview guard, then falls through to the normal editor unchanged; click/drag/double-click handling; `handle_editor_input` for all editing keystrokes. |
+| `editor_view.rs` | Tab bar rendering (hover tooltip with full path; context menu: Close / Close Others / Close All / Copy Path / Explore Folder / Open Terminal Here, the last three disabled for unsaved docs); `editor_area` (gutter, visible-line rendering, selection/cursor painting) — starts with the Markdown-preview guard, then falls through to the normal editor unchanged; click/drag/double-click handling; `handle_editor_input` for all editing keystrokes. |
 | `markdown_preview.rs` | Read-only rendered Markdown view (§4.8): `render_markdown_preview`, the `egui_commonmark` integration, scoped font/contrast style overrides, PageUp/PageDown handling, and `normalize_fence_languages` (code-fence language-name → extension rewriting, pure function, unit tested). |
 | `sidebar.rs` | Sidebar panel switcher; explorer tree; open-documents list; find-in-files results; outline placeholder. |
 | `status_bar.rs` | Status bar with line/column, selection count, encoding, language, line ending, indent, file size, theme cycler, status message. |
@@ -752,8 +754,19 @@ into `config.settings`, sidebar state, and calls `config.save()`.
 - Galley layout is memoized inside egui (`Fonts::layout_job`); no app-level
   galley cache is needed.
 - Comment matching is language-aware: `//` only in languages that use it,
-  `#` in python/yaml/ruby/toml/php, `%` in prolog; a mid-line `#` in Markdown
-  is plain text (line-start ATX headers still highlight).
+  `#` in python/yaml/ruby/toml/php, `%` in prolog, `//` also in
+  stringtemplate/gxp (StringTemplate group files and GeneXus property
+  definitions); a mid-line `#` in Markdown is plain text (line-start ATX
+  headers still highlight).
+- StringTemplate (`.stg`): a `$…$` expression span (escaped `\$` doesn't
+  close it) is one `keyword` token; `group`/`delimiters`/`import`/`extends`/
+  `implements` are keywords; template definitions `name(args)::=<<` get
+  `function` color via the identifier-followed-by-`(` rule.
+- GeneXus (`.gxp`): uppercase directives (`CUSTOM`, `DEFAULT`, `DEFINES_FILE`,
+  `DEF_INCLUDE`, `COMBO`, `BOOLEAN`, …) and `TRUE`/`FALSE` are keywords;
+  `$IDENT` macro references (`$PROP_CT_…`) and defined constants
+  (underscore-led or ALL_CAPS identifiers such as `_DISPLAY_NAME`,
+  `NOT_SHOW`) are `type` tokens; camelCase ids like `idGen` stay plain text.
 - The number lexer handles `0x`/`0b`/`0o` radices, `_` separators, and one
   fractional part; it stops at non-numeric letters (`123abc` → `123` + `abc`).
 
