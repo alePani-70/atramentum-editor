@@ -433,8 +433,8 @@ pub struct Theme {
 Built-in themes: `Dark+`, `Light+`, `Pastel`, `Pastel Dreams`,
 `Solarized Dark`, `Solarized Light`, `Light Classic`, `Warm Modern`,
 `GitHub Dark`, `Catppuccin Mocha`, `Deep Sea`, `Inferno`, `Forest`,
-`Colorful`, `Gruvbox Dark`, `Gruvbox Light`, `Tangerine Cream 1`,
-`Tangerine Cream 2`.
+`Colorful`, `Gruvbox Dark`, `Gruvbox Light`, `Tangerine Cream`,
+`Sunset Lantern`.
 
 Colour accessors (`Theme`):
 

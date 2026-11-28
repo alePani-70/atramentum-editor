@@ -35,8 +35,8 @@ pub fn all_builtin_themes() -> Vec<Theme> {
         builtin_theme!("../assets/themes/colorful.toml"),
         builtin_theme!("../assets/themes/gruvbox_dark.toml"),
         builtin_theme!("../assets/themes/gruvbox_light.toml"),
-        builtin_theme!("../assets/themes/tangerine_cream_1.toml"),
-        builtin_theme!("../assets/themes/tangerine_cream_2.toml"),
+        builtin_theme!("../assets/themes/tangerine_cream.toml"),
+        builtin_theme!("../assets/themes/sunset_lantern.toml"),
     ]
 }
 

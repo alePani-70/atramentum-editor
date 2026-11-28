@@ -51,15 +51,15 @@ Settings → Preferences):
   blue text, and orange / yellow / green accents
 - **Gruvbox Dark** / **Gruvbox Light** — Pavel Pertsev's warm retro palette
   (accents lightly adjusted for contrast)
-- **Tangerine Cream 1** — warm cream light theme with tangerine, berry, mint
-  and sky accents; text colors darkened for readability
-- **Tangerine Cream 2** — the same palette with the original bright accent
-  colors, unmodified
+- **Tangerine Cream** — warm cream light theme with bright tangerine, berry,
+  mint and sky accents
+- **Sunset Lantern** — dark companion to Tangerine Cream: plum-charcoal
+  surfaces with coral peach, orchid, mint and sky accents
 
-All built-in themes except **Tangerine Cream 2** meet WCAG contrast guidelines
+All built-in themes except **Tangerine Cream** meet WCAG contrast guidelines
 (≥ 4.5:1 for text, ≥ 3:1 for decorative colors), and buttons/input fields use
 shades that stay clearly distinguishable from dialog backgrounds. Tangerine
-Cream 2 keeps its palette exactly as designed, so some accent colors fall
+Cream keeps its palette exactly as designed, so some accent colors fall
 below 4.5:1 on its cream background (as low as 2.2:1).
 
 ---
