@@ -22,6 +22,8 @@ pub struct Session {
     pub active_sidebar_panel: String,
     /// Opened folder path (empty if none)
     pub opened_folder: String,
+    /// Expanded folders in the Explorer tree (absolute paths, excluding the root)
+    pub expanded_folders: Vec<String>,
     /// Search file extensions filter (comma-separated)
     pub search_extensions: String,
     /// Window state
@@ -86,6 +88,7 @@ impl Default for Session {
             sidebar_width: 240.0,
             active_sidebar_panel: "explorer".to_string(),
             opened_folder: String::new(),
+            expanded_folders: Vec::new(),
             search_extensions: String::new(),
             window: WindowState::default(),
         }

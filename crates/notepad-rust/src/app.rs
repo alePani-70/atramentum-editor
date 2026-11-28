@@ -408,8 +408,8 @@ impl NotepadRustApp {
 
         // Apply settings from config
         let font_size = config.settings.editor.font_size;
-        // The sidebar is shown automatically when a folder is open, and hidden
-        // otherwise. The persisted session value only acts as a fallback width.
+        // Visibility is restored from the session at the end of `new()`, after
+        // the opened folder (which forces the sidebar visible) is reopened.
         let sidebar_visible = false;
         let sidebar_width = config.session.sidebar_width;
         let toolbar_visible = config.settings.ui.show_toolbar;
@@ -564,9 +564,31 @@ impl NotepadRustApp {
         if !app.config.session.opened_folder.is_empty() {
             let folder_path = PathBuf::from(&app.config.session.opened_folder);
             if folder_path.exists() {
-                app.open_folder(folder_path);
+                app.open_folder(folder_path.clone());
+
+                // Restore expanded subfolders. Parents are loaded before
+                // children (shorter paths first); paths that vanished or
+                // moved outside the root are skipped.
+                let mut expanded: Vec<PathBuf> = app
+                    .config
+                    .session
+                    .expanded_folders
+                    .iter()
+                    .map(PathBuf::from)
+                    .filter(|p| p.starts_with(&folder_path) && p != &folder_path && p.is_dir())
+                    .collect();
+                expanded.sort_by_key(|p| p.components().count());
+                for path in expanded {
+                    app.load_folder_entries(&path);
+                    app.expanded_folders.insert(path);
+                }
             }
         }
+
+        // Restore sidebar visibility. `open_folder` above forces it visible;
+        // the user's last explicit choice (e.g. hidden via the close button)
+        // takes precedence.
+        app.sidebar_visible = app.config.session.sidebar_visible;
 
         // Restore search extensions
         if !app.config.session.search_extensions.is_empty() {
@@ -2126,6 +2148,16 @@ impl eframe::App for NotepadRustApp {
             .as_ref()
             .map(|p| p.to_string_lossy().to_string())
             .unwrap_or_default();
+
+        // Persist expanded Explorer folders (root is implicit)
+        let mut expanded: Vec<String> = self
+            .expanded_folders
+            .iter()
+            .filter(|p| self.opened_folder.as_ref() != Some(*p))
+            .map(|p| p.to_string_lossy().to_string())
+            .collect();
+        expanded.sort();
+        self.config.session.expanded_folders = expanded;
 
         // Persist search extensions
         self.config.session.search_extensions = self.search_extensions.clone();

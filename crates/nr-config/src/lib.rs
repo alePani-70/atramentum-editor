@@ -194,6 +194,31 @@ mod tests {
     }
 
     #[test]
+    fn session_sidebar_hidden_when_missing_or_unreadable() {
+        let dir = std::env::temp_dir().join(format!("nr-config-sidebar-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("session.toml");
+
+        // No session file at all
+        std::fs::remove_file(&path).ok();
+        assert!(!ConfigManager::load_session(&dir).sidebar_visible);
+
+        // Corrupt / unparsable file
+        std::fs::write(&path, "this is [not valid toml").unwrap();
+        assert!(!ConfigManager::load_session(&dir).sidebar_visible);
+
+        // Wrong type for the key itself
+        std::fs::write(&path, "sidebar_visible = \"yes\"\n").unwrap();
+        assert!(!ConfigManager::load_session(&dir).sidebar_visible);
+
+        // Valid saved value is honoured
+        std::fs::write(&path, "sidebar_visible = true\n").unwrap();
+        assert!(ConfigManager::load_session(&dir).sidebar_visible);
+
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
     fn document_state_partial() {
         let d: DocumentState = toml::from_str("path = \"/tmp/a.rs\"\n").unwrap();
         assert_eq!(d.path, "/tmp/a.rs");

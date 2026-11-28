@@ -72,8 +72,6 @@ pub struct UISettings {
     pub show_toolbar: bool,
     /// Show status bar
     pub show_status_bar: bool,
-    /// Show sidebar
-    pub show_sidebar: bool,
     /// Sidebar width in pixels
     pub sidebar_width: f32,
     /// Recent files limit
@@ -91,7 +89,6 @@ impl Default for UISettings {
         Self {
             show_toolbar: true,
             show_status_bar: true,
-            show_sidebar: true,
             sidebar_width: 240.0,
             recent_files_limit: 15,
             tab_size: "medium".to_string(),
