@@ -31,7 +31,7 @@ The value must match the `name` field inside the theme file exactly (case-sensit
 
 ## Built-in themes
 
-NotepadRust ships 14 built-in themes (switch via View → Theme, or
+NotepadRust ships 18 built-in themes (switch via View → Theme, or
 Settings → Preferences):
 
 - **Deep Sea** *(default)* — deep ocean blues and sea greens
@@ -49,10 +49,18 @@ Settings → Preferences):
 - **Warm Modern** — warm, cozy dark theme
 - **Colorful** — vivid light theme: light green editor background, bright
   blue text, and orange / yellow / green accents
+- **Gruvbox Dark** / **Gruvbox Light** — Pavel Pertsev's warm retro palette
+  (accents lightly adjusted for contrast)
+- **Tangerine Cream 1** — warm cream light theme with tangerine, berry, mint
+  and sky accents; text colors darkened for readability
+- **Tangerine Cream 2** — the same palette with the original bright accent
+  colors, unmodified
 
-All built-in themes meet WCAG contrast guidelines (≥ 4.5:1 for text, ≥ 3:1
-for decorative colors), and buttons/input fields use shades that stay clearly
-distinguishable from dialog backgrounds.
+All built-in themes except **Tangerine Cream 2** meet WCAG contrast guidelines
+(≥ 4.5:1 for text, ≥ 3:1 for decorative colors), and buttons/input fields use
+shades that stay clearly distinguishable from dialog backgrounds. Tangerine
+Cream 2 keeps its palette exactly as designed, so some accent colors fall
+below 4.5:1 on its cream background (as low as 2.2:1).
 
 ---
 

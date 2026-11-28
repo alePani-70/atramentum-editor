@@ -1,6 +1,6 @@
 //! Built-in theme definitions for NotepadRust
 //!
-//! Fourteen professionally designed themes covering dark and light variants.
+//! Eighteen professionally designed themes covering dark and light variants.
 //! Each theme is stored as a TOML asset under `assets/themes/` and embedded
 //! at compile time with `include_str!`.
 
@@ -33,6 +33,10 @@ pub fn all_builtin_themes() -> Vec<Theme> {
         builtin_theme!("../assets/themes/inferno.toml"),
         builtin_theme!("../assets/themes/forest.toml"),
         builtin_theme!("../assets/themes/colorful.toml"),
+        builtin_theme!("../assets/themes/gruvbox_dark.toml"),
+        builtin_theme!("../assets/themes/gruvbox_light.toml"),
+        builtin_theme!("../assets/themes/tangerine_cream_1.toml"),
+        builtin_theme!("../assets/themes/tangerine_cream_2.toml"),
     ]
 }
 
@@ -41,10 +45,10 @@ mod tests {
     #[test]
     fn all_builtin_themes_load_with_unique_names() {
         let themes = super::all_builtin_themes();
-        assert_eq!(themes.len(), 14);
+        assert_eq!(themes.len(), 18);
         let mut names: Vec<_> = themes.iter().map(|t| t.name.as_str()).collect();
         names.sort();
         names.dedup();
-        assert_eq!(names.len(), 14, "theme names must be unique");
+        assert_eq!(names.len(), 18, "theme names must be unique");
     }
 }
