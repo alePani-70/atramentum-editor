@@ -17,8 +17,8 @@ use std::sync::mpsc::Sender;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-pub const RELEASES_PAGE: &str = "https://github.com/alePani-70/notepad-rust/releases/latest";
-const API_URL: &str = "https://api.github.com/repos/alePani-70/notepad-rust/releases/latest";
+pub const RELEASES_PAGE: &str = "https://github.com/alePani-70/atramentum-editor/releases/latest";
+const API_URL: &str = "https://api.github.com/repos/alePani-70/atramentum-editor/releases/latest";
 const ZIP_ASSET: &str = "atramentum-windows.zip";
 const SHA_ASSET: &str = "atramentum-windows.zip.sha256";
 /// Name of the executable inside the release zip.

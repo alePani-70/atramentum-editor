@@ -9,7 +9,7 @@ confirm — downloads it, swaps the executable and restarts with the session int
 
 ## 1. Source of truth
 
-- Endpoint: `GET https://api.github.com/repos/alePani-70/notepad-rust/releases/latest`
+- Endpoint: `GET https://api.github.com/repos/alePani-70/atramentum-editor/releases/latest`
   (this endpoint already excludes drafts and pre-releases).
 - Headers: `Accept: application/vnd.github+json`, `User-Agent: atramentum-updater`
   (GitHub rejects requests without a UA). Unauthenticated limit is 60 req/h per IP —

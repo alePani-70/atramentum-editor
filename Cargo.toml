@@ -14,7 +14,7 @@ version = "0.3.0"
 edition = "2021"
 authors = ["Atramentum Team"]
 license = "MIT"
-repository = "https://github.com/alePani-70/notepad-rust"
+repository = "https://github.com/alePani-70/atramentum-editor"
 
 [workspace.dependencies]
 # Core dependencies used across crates

@@ -30,8 +30,8 @@ under `%APPDATA%`.
 Requires the [Rust toolchain](https://rustup.rs/) (stable) on Windows.
 
 ```cmd
-git clone https://github.com/alePani-70/notepad-rust.git
-cd notepad-rust
+git clone https://github.com/alePani-70/atramentum-editor.git
+cd atramentum-editor
 
 cargo check                  # fast error check
 cargo build --release        # optimized build
