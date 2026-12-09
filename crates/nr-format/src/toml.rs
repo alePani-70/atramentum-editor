@@ -65,7 +65,9 @@ mod tests {
 
     #[test]
     fn invalid_toml_returns_error() {
-        assert!(TomlFormatter.format("[unclosed\nkey = ", &settings()).is_err());
+        assert!(TomlFormatter
+            .format("[unclosed\nkey = ", &settings())
+            .is_err());
     }
 
     #[test]

@@ -13,6 +13,7 @@ mod icons;
 mod markdown_preview;
 mod menu_bar;
 mod sidebar;
+mod single_instance;
 mod status_bar;
 mod syntax_highlighter;
 
@@ -139,11 +140,26 @@ fn main() -> eframe::Result<()> {
         }
     };
 
+    // Hand the files to an already-running window if the user wants that.
+    let instance_server = match single_instance::startup(
+        config.config_dir(),
+        config.settings.ui.single_instance,
+        &initial_files,
+    ) {
+        single_instance::Startup::Forwarded => return Ok(()),
+        single_instance::Startup::Run(server) => server,
+    };
+
     // Launch the application
     eframe::run_native(
         "NotepadRust",
         options,
-        Box::new(move |cc| Box::new(app::NotepadRustApp::new(cc, initial_files))),
+        Box::new(move |cc| {
+            if let Some(server) = &instance_server {
+                server.set_context(cc.egui_ctx.clone());
+            }
+            Box::new(app::NotepadRustApp::new(cc, initial_files, instance_server))
+        }),
     )
 }
 

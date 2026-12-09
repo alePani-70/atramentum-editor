@@ -277,7 +277,8 @@ mod tests {
     fn nests_media_queries() {
         let input = "@media screen and (min-width:600px){body{display:none;}}\n";
         // The colon inside `(min-width:600px)` is in parens: untouched.
-        let expected = "@media screen and (min-width:600px) {\n    body {\n        display: none;\n    }\n}\n";
+        let expected =
+            "@media screen and (min-width:600px) {\n    body {\n        display: none;\n    }\n}\n";
         assert_eq!(CssFormatter.format(input, &settings()).unwrap(), expected);
     }
 
@@ -291,7 +292,8 @@ mod tests {
     #[test]
     fn semicolons_in_strings_and_parens_do_not_split() {
         let input = "a{content:\";}\";background:url(data:image/png;base64,AA==);}\n";
-        let expected = "a {\n    content: \";}\";\n    background: url(data:image/png;base64,AA==);\n}\n";
+        let expected =
+            "a {\n    content: \";}\";\n    background: url(data:image/png;base64,AA==);\n}\n";
         assert_eq!(CssFormatter.format(input, &settings()).unwrap(), expected);
     }
 
@@ -321,7 +323,8 @@ mod tests {
 
     #[test]
     fn idempotent() {
-        let input = "@media print {\n    a {\n        color: black;\n    }\n}\n\nb {\n    margin: 0;\n}\n";
+        let input =
+            "@media print {\n    a {\n        color: black;\n    }\n}\n\nb {\n    margin: 0;\n}\n";
         let first = CssFormatter.format(input, &settings()).unwrap();
         let second = CssFormatter.format(&first, &settings()).unwrap();
         assert_eq!(first, second);

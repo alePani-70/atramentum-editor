@@ -41,8 +41,7 @@ impl Formatter for GoFormatter {
             .spawn()
             .map_err(|_| {
                 FormatError::ParseError(
-                    "gofmt not found in PATH — install the Go toolchain to format Go files"
-                        .into(),
+                    "gofmt not found in PATH — install the Go toolchain to format Go files".into(),
                 )
             })?;
 

@@ -81,19 +81,16 @@ fn terminal_cwd(path: &std::path::Path) -> Option<std::path::PathBuf> {
 
 /// Open a terminal window at the folder containing `path`.
 fn open_in_terminal(path: &std::path::Path) {
-    let Some(folder) = terminal_cwd(path) else { return };
+    let Some(folder) = terminal_cwd(path) else {
+        return;
+    };
     // The GUI binary has no console of its own, so spawning a console
     // process gives it a fresh window. `-NoExit` keeps PowerShell open
     // after the Set-Location completes.
     #[cfg(windows)]
     {
         let _ = std::process::Command::new("powershell")
-            .args([
-                "-NoExit",
-                "-Command",
-                "Set-Location",
-                "-LiteralPath",
-            ])
+            .args(["-NoExit", "-Command", "Set-Location", "-LiteralPath"])
             .arg(&folder)
             .spawn();
     }
@@ -108,10 +105,7 @@ fn open_in_terminal(path: &std::path::Path) {
     {
         let _ = std::process::Command::new("x-terminal-emulator")
             .arg("-e")
-            .arg(format!(
-                "cd {} && exec $SHELL",
-                folder.to_string_lossy()
-            ))
+            .arg(format!("cd {} && exec $SHELL", folder.to_string_lossy()))
             .spawn();
     }
 }

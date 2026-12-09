@@ -82,6 +82,9 @@ pub struct UISettings {
     pub tab_close_buttons: bool,
     /// Multi-line tab bar when many tabs
     pub tab_multiline: bool,
+    /// Open files launched from Explorer/CLI as tabs in the already-running
+    /// window instead of starting a new one
+    pub single_instance: bool,
 }
 
 impl Default for UISettings {
@@ -94,6 +97,7 @@ impl Default for UISettings {
             tab_size: "medium".to_string(),
             tab_close_buttons: true,
             tab_multiline: false,
+            single_instance: true,
         }
     }
 }

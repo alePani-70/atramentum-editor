@@ -1024,9 +1024,7 @@ impl SyntaxHighlighter {
             // start, outside any `$…$` expression span (the expression
             // keywords `$if/$endif$/…` are already one keyword token via
             // the span matcher, as is `separator=…` inside an expression).
-            "stg" | "stringtemplate" => &[
-                "delimiters", "implements", "extends", "import", "group",
-            ],
+            "stg" | "stringtemplate" => &["delimiters", "implements", "extends", "import", "group"],
             // GeneXus property-definition (.gxp) directives and condition
             // operators. Keywords are uppercase in these files.
             "gxp" | "genexus" => &[

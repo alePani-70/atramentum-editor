@@ -338,6 +338,8 @@ pub struct NotepadRustApp {
     pub prefs_theme_backup: Option<String>,
     /// Settings editing copy while the preferences dialog is open
     pub prefs_settings_edit: Option<nr_config::Settings>,
+    /// Receives files forwarded by later launches (single-instance mode)
+    instance_server: Option<crate::single_instance::InstanceServer>,
     /// A window close was requested while documents had unsaved changes
     quit_pending: bool,
     /// Close All was interrupted by a modified document; resume after the prompt
@@ -401,7 +403,11 @@ fn load_user_themes(theme_manager: &mut ThemeManager, config_dir: &std::path::Pa
 
 impl NotepadRustApp {
     /// Create a new application instance
-    pub fn new(_cc: &eframe::CreationContext<'_>, initial_files: Vec<PathBuf>) -> Self {
+    pub fn new(
+        _cc: &eframe::CreationContext<'_>,
+        initial_files: Vec<PathBuf>,
+        instance_server: Option<crate::single_instance::InstanceServer>,
+    ) -> Self {
         let mut theme_manager = ThemeManager::new();
         let config = ConfigManager::new();
         load_user_themes(&mut theme_manager, config.config_dir());
@@ -484,6 +490,7 @@ impl NotepadRustApp {
             applied_theme_name: String::new(),
             prefs_theme_backup: None,
             prefs_settings_edit: None,
+            instance_server,
             quit_pending: false,
             close_all_pending: false,
             reload_pending: VecDeque::new(),
@@ -683,6 +690,27 @@ impl NotepadRustApp {
                 self.set_status(&format!("Error opening file: {}", e));
                 None
             }
+        }
+    }
+
+    /// Open files that a second launch handed to this (primary) instance.
+    fn handle_forwarded_files(&mut self, ctx: &egui::Context) {
+        let mut received = false;
+        let mut last_id = None;
+        while let Some(paths) = self.instance_server.as_ref().and_then(|s| s.try_recv()) {
+            received = true;
+            for path in paths {
+                if let Some(id) = self.open_file_path(path) {
+                    last_id = Some(id);
+                }
+            }
+        }
+        if let Some(id) = last_id {
+            self.set_active_document(id);
+        }
+        if received {
+            ctx.send_viewport_cmd(egui::ViewportCommand::Minimized(false));
+            ctx.send_viewport_cmd(egui::ViewportCommand::Focus);
         }
     }
 
@@ -1781,6 +1809,9 @@ impl NotepadRustApp {
                 self.close_confirm_visible = true;
             }
         }
+
+        // Open files forwarded by another launch and bring this window forward.
+        self.handle_forwarded_files(ctx);
 
         // Watch open files for external changes: poll at most once per second
         // (Notepad++-style), plus immediately when the window regains focus

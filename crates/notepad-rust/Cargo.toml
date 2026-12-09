@@ -58,7 +58,7 @@ rfd = "0.12"
 walkdir = "2.4"
 
 # winapi features required by eframe and runtime check
-winapi = { version = "0.3", features = ["winuser", "windef", "libloaderapi"] }
+winapi = { version = "0.3", features = ["winuser", "windef", "libloaderapi", "synchapi", "handleapi", "winbase", "winnt"] }
 
 [build-dependencies]
 # Embed the application icon into the Windows executable.

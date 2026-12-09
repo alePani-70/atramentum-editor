@@ -600,7 +600,7 @@ impl NotepadRustApp {
         egui::Window::new("Preferences")
             .collapsible(false)
             .resizable(false)
-            .fixed_size([450.0, 380.0])
+            .fixed_size([450.0, 450.0])
             .show(ctx, |ui| {
                 ui.heading("Editor Settings");
                 ui.separator();
@@ -676,6 +676,23 @@ impl NotepadRustApp {
                                     }
                                 }
                             });
+                    });
+
+                ui.add_space(12.0);
+
+                // Window section
+                egui::Frame::group(ui.style())
+                    .stroke(egui::Stroke::new(1.0, sep))
+                    .show(ui, |ui| {
+                        ui.label(egui::RichText::new("Window").strong().size(14.0));
+                        ui.separator();
+                        ui.checkbox(
+                            &mut settings.ui.single_instance,
+                            "Open files in the existing window",
+                        )
+                        .on_hover_text(
+                            "When a file is opened from Explorer or the command line                              while NotepadRust is running, add it as a tab there                              instead of starting a new window.",
+                        );
                     });
 
                 ui.add_space(16.0);
