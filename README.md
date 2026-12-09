@@ -1,4 +1,4 @@
-# NotepadRust
+# Atramentum
 
 A fast, native Notepad++-style text editor for Windows, built in Rust with
 [egui](https://github.com/emilk/egui). Fully self-contained — no installer,
@@ -22,7 +22,7 @@ under `%APPDATA%`.
 - **Multiple encoding support** — UTF-8, UTF-16, Windows-1252, and more
 - **Session restore** — reopens the files you had open last time, including
   window size, position, and maximized state
-- **Command line** — `notepad-rust [FILE]...` opens files; `--help` /
+- **Command line** — `atramentum [FILE]...` opens files; `--help` /
   `--version` supported; `--` forces remaining args to be treated as paths
 
 ## Building from source
@@ -39,7 +39,7 @@ cargo run --release          # launch the editor
 cargo test --workspace       # run all tests
 ```
 
-Package a distributable zip (`notepad-rust-windows.zip`) from a release build:
+Package a distributable zip (`atramentum-windows.zip`) from a release build:
 
 ```cmd
 cargo build --release
@@ -54,10 +54,10 @@ the UI:
 
 | Crate | Role |
 |---|---|
-| `notepad-rust` | Main binary — egui app shell, toolbars, menus, editor view |
+| `atramentum` | Main binary — egui app shell, toolbars, menus, editor view |
 | `nr-core` | Document engine: rope buffer, cursor/multi-selection, undo/redo, encoding, line endings |
 | `nr-theme` | Theme manager: built-in TOML themes, runtime switching |
-| `nr-config` | Settings, keybindings, session persistence (`%APPDATA%\NotepadRust\`) |
+| `nr-config` | Settings, keybindings, session persistence (`%APPDATA%\Atramentum\`) |
 | `nr-search` | Find/replace with regex support |
 | `nr-format` | Document formatters (JSON, XML, HTML pretty-printing) |
 
@@ -76,7 +76,7 @@ Toolbar icons (`icons/`) are embedded into the binary at compile time via
 
 ### Custom themes
 
-Drop a `.toml` file into `%APPDATA%\NotepadRust\themes\`, following the same
+Drop a `.toml` file into `%APPDATA%\Atramentum\themes\`, following the same
 structure as the built-in themes in `crates/nr-theme/assets/themes/`.
 The theme manager picks it up at startup.
 

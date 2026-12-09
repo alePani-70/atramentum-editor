@@ -1,9 +1,9 @@
 //! Status bar implementation - shows cursor position, encoding, language, theme, etc.
 
-use crate::app::NotepadRustApp;
+use crate::app::AtramentumApp;
 use eframe::egui;
 
-impl NotepadRustApp {
+impl AtramentumApp {
     /// Render the status bar at the bottom of the window
     pub fn status_bar_content(&mut self, ui: &mut egui::Ui) {
         let (accent, fg) = {

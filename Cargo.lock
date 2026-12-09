@@ -396,6 +396,37 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "1505bd5d3d116872e7271a6d4e16d81d0c8570876c8de68093a09ac269d8aac0"
 
 [[package]]
+name = "atramentum"
+version = "0.3.0"
+dependencies = [
+ "anyhow",
+ "arboard",
+ "dirs",
+ "eframe",
+ "egui",
+ "egui_commonmark",
+ "image 0.24.9",
+ "nr-config",
+ "nr-core",
+ "nr-format",
+ "nr-search",
+ "nr-theme",
+ "rfd",
+ "semver",
+ "serde",
+ "serde_json",
+ "sha2",
+ "toml 0.8.23",
+ "tracing",
+ "tracing-subscriber",
+ "ureq",
+ "walkdir",
+ "winapi",
+ "winres",
+ "zip",
+]
+
+[[package]]
 name = "atspi"
 version = "0.19.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2196,37 +2227,6 @@ name = "nohash-hasher"
 version = "0.2.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "2bf50223579dc7cdcfb3bfcacf7069ff68243f8c363f62ffa99cf000a6b9c451"
-
-[[package]]
-name = "notepad-rust"
-version = "0.3.0"
-dependencies = [
- "anyhow",
- "arboard",
- "dirs",
- "eframe",
- "egui",
- "egui_commonmark",
- "image 0.24.9",
- "nr-config",
- "nr-core",
- "nr-format",
- "nr-search",
- "nr-theme",
- "rfd",
- "semver",
- "serde",
- "serde_json",
- "sha2",
- "toml 0.8.23",
- "tracing",
- "tracing-subscriber",
- "ureq",
- "walkdir",
- "winapi",
- "winres",
- "zip",
-]
 
 [[package]]
 name = "nr-config"

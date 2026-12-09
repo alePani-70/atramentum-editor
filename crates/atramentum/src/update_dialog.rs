@@ -1,7 +1,7 @@
 //! UI for in-app updates: scheduling checks, the "Update available" dialog,
 //! download progress and the restart hand-off. Logic lives in `updater.rs`.
 
-use crate::app::{NotepadRustApp, ToastKind};
+use crate::app::{AtramentumApp, ToastKind};
 use crate::updater::{self, Event, Release, Staged};
 use eframe::egui;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -61,7 +61,7 @@ impl Default for UpdateState {
     }
 }
 
-impl NotepadRustApp {
+impl AtramentumApp {
     /// Help → Check for Updates…
     pub fn check_for_updates_manual(&mut self, ctx: &egui::Context) {
         match self.update.phase {
@@ -224,7 +224,7 @@ impl NotepadRustApp {
                 Phase::Available(release) => {
                     ui.label(
                         egui::RichText::new(format!(
-                            "NotepadRust {} is available - you have {}.",
+                            "Atramentum {} is available - you have {}.",
                             release.version, current
                         ))
                         .strong(),
@@ -245,7 +245,7 @@ impl NotepadRustApp {
                         ui.label(if can_write {
                             "This release can't be installed automatically. Download it from GitHub."
                         } else {
-                            "NotepadRust can't write to its own folder (e.g. Program Files). \
+                            "Atramentum can't write to its own folder (e.g. Program Files). \
                              Download the update from GitHub instead."
                         });
                     }
@@ -272,7 +272,7 @@ impl NotepadRustApp {
                     done,
                     total,
                 } => {
-                    ui.label(format!("Downloading NotepadRust {}...", release.version));
+                    ui.label(format!("Downloading Atramentum {}...", release.version));
                     ui.add_space(8.0);
                     let frac = if *total > 0 {
                         (*done as f32 / *total as f32).clamp(0.0, 1.0)
@@ -296,7 +296,7 @@ impl NotepadRustApp {
                 Phase::Ready(staged) => {
                     ui.label(
                         egui::RichText::new(format!(
-                            "NotepadRust {} is ready to install.",
+                            "Atramentum {} is ready to install.",
                             staged.version
                         ))
                         .strong(),

@@ -1,9 +1,9 @@
 //! Toolbar, find/replace bar, go-to-line dialog, and about dialog implementations
 
-use crate::app::NotepadRustApp;
+use crate::app::AtramentumApp;
 use eframe::egui;
 
-impl NotepadRustApp {
+impl AtramentumApp {
     /// Render the toolbar content (panel frame is handled in app.rs)
     pub fn toolbar_content(&mut self, ui: &mut egui::Ui) {
         let button_size = egui::vec2(28.0, 24.0);
@@ -563,19 +563,19 @@ impl NotepadRustApp {
 
     /// Render about dialog
     pub fn about_dialog(&mut self, ctx: &egui::Context) {
-        egui::Window::new("About NotepadRust")
+        egui::Window::new("About Atramentum")
             .collapsible(false)
             .resizable(false)
             .fixed_size([400.0, 250.0])
             .show(ctx, |ui| {
                 ui.vertical_centered(|ui| {
-                    ui.heading("NotepadRust");
+                    ui.heading("Atramentum");
                     ui.label("A fast, native text editor with syntax highlighting");
                     ui.label("");
                     ui.label(format!("Version: {}", env!("CARGO_PKG_VERSION")));
                     ui.label("Built with Rust + egui");
                     ui.label("");
-                    ui.label("NotepadRust Team");
+                    ui.label("Atramentum Team");
                     ui.label("License: MIT");
                     ui.label("");
                     if ui.button("OK").clicked() {
@@ -691,7 +691,7 @@ impl NotepadRustApp {
                             "Open files in the existing window",
                         )
                         .on_hover_text(
-                            "When a file is opened from Explorer or the command line                              while NotepadRust is running, add it as a tab there                              instead of starting a new window.",
+                            "When a file is opened from Explorer or the command line                              while Atramentum is running, add it as a tab there                              instead of starting a new window.",
                         );
                     });
 

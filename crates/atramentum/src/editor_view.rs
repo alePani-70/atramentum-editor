@@ -5,7 +5,7 @@
 //! and handles keyboard input for text editing.
 
 use super::syntax_highlighter::SyntaxHighlighter;
-use crate::app::NotepadRustApp;
+use crate::app::AtramentumApp;
 use eframe::egui;
 
 /// Width of the gutter area for line numbers
@@ -110,7 +110,7 @@ fn open_in_terminal(path: &std::path::Path) {
     }
 }
 
-impl NotepadRustApp {
+impl AtramentumApp {
     /// Render the tab bar below the toolbar
     pub fn tab_bar_content(&mut self, ui: &mut egui::Ui) {
         let tab_height = 30.0;

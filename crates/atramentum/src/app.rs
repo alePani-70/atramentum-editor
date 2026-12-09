@@ -1,6 +1,6 @@
 //! Main application state and UI composition
 //!
-//! NotepadRustApp is the central struct that manages all editor state
+//! AtramentumApp is the central struct that manages all editor state
 //! and coordinates between UI components. It implements egui's App trait.
 
 use eframe::egui;
@@ -208,7 +208,7 @@ pub struct Toast {
 }
 
 /// The main application state
-pub struct NotepadRustApp {
+pub struct AtramentumApp {
     /// Open documents by ID
     pub documents: HashMap<DocumentId, Document>,
     /// Document tab order
@@ -403,7 +403,7 @@ fn load_user_themes(theme_manager: &mut ThemeManager, config_dir: &std::path::Pa
     }
 }
 
-impl NotepadRustApp {
+impl AtramentumApp {
     /// Create a new application instance
     pub fn new(
         _cc: &eframe::CreationContext<'_>,
@@ -1321,12 +1321,12 @@ impl NotepadRustApp {
                 if file_exists {
                     if is_dirty {
                         ui.label(format!(
-                            "'{}' has been modified outside NotepadRust.\nReloading will discard your unsaved changes.",
+                            "'{}' has been modified outside Atramentum.\nReloading will discard your unsaved changes.",
                             title
                         ));
                     } else {
                         ui.label(format!(
-                            "'{}' has been modified outside NotepadRust.\nReload it from disk?",
+                            "'{}' has been modified outside Atramentum.\nReload it from disk?",
                             title
                         ));
                     }
@@ -1943,7 +1943,7 @@ impl NotepadRustApp {
     }
 }
 
-impl NotepadRustApp {
+impl AtramentumApp {
     /// Apply the active theme to the egui visual style
     fn apply_theme_style(&mut self, ctx: &egui::Context) {
         let theme = self.theme_manager.active_theme();
@@ -2039,7 +2039,7 @@ impl NotepadRustApp {
     }
 }
 
-impl eframe::App for NotepadRustApp {
+impl eframe::App for AtramentumApp {
     fn update(&mut self, ctx: &egui::Context, frame: &mut eframe::Frame) {
         // Update logic
         self.update(ctx, frame);
@@ -2240,7 +2240,7 @@ mod tests {
     #[test]
     fn write_file_atomic_writes_and_cleans_up() {
         let dir =
-            std::env::temp_dir().join(format!("notepad-rust-atomic-test-{}", std::process::id()));
+            std::env::temp_dir().join(format!("atramentum-atomic-test-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
 
         // Success: content written, no temp file left behind.
@@ -2307,7 +2307,7 @@ mod tests {
     #[test]
     fn folder_search_streams_results_and_respects_recursion() {
         let dir =
-            std::env::temp_dir().join(format!("notepad-rust-search-test-{}", std::process::id()));
+            std::env::temp_dir().join(format!("atramentum-search-test-{}", std::process::id()));
         std::fs::create_dir_all(dir.join("sub")).unwrap();
         std::fs::write(dir.join("a.txt"), "hello world\n").unwrap();
         std::fs::write(dir.join("sub").join("b.txt"), "say hello again\n").unwrap();
@@ -2358,7 +2358,7 @@ mod tests {
     #[test]
     fn folder_search_stops_when_cancelled() {
         let dir = std::env::temp_dir().join(format!(
-            "notepad-rust-search-cancel-test-{}",
+            "atramentum-search-cancel-test-{}",
             std::process::id()
         ));
         std::fs::create_dir_all(&dir).unwrap();
@@ -2390,7 +2390,7 @@ mod tests {
     fn user_themes_are_loaded_from_config_themes_dir() {
         // Unique temp dir per test run.
         let dir =
-            std::env::temp_dir().join(format!("notepad-rust-theme-test-{}", std::process::id()));
+            std::env::temp_dir().join(format!("atramentum-theme-test-{}", std::process::id()));
         let themes_dir = dir.join("themes");
         std::fs::create_dir_all(&themes_dir).unwrap();
         std::fs::write(themes_dir.join("custom.toml"), "name = \"My Custom\"\n").unwrap();

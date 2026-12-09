@@ -1,4 +1,4 @@
-//! nr-search - Search and replace engine for NotepadRust
+//! nr-search - Search and replace engine for Atramentum
 //!
 //! Provides literal string matching (case-sensitive, plus a Unicode-aware
 //! case-insensitive comparator) and regex search. Handles both

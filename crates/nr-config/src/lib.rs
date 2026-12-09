@@ -1,4 +1,4 @@
-//! nr-config - Configuration management for NotepadRust
+//! nr-config - Configuration management for Atramentum
 //!
 //! Manages user settings, key bindings, recent files, and session state.
 //! Settings are stored in TOML files and support hot-reloading.
@@ -33,6 +33,12 @@ impl ConfigManager {
     /// Initialize configuration, loading from disk or using defaults
     pub fn new() -> Self {
         let config_dir = get_config_dir();
+
+        // First run after the NotepadRust -> Atramentum rename: carry the old
+        // settings, session, keybindings and user themes over.
+        if let Some(legacy) = config_dir.parent().map(|p| p.join(LEGACY_CONFIG_DIR_NAME)) {
+            migrate_legacy_config(&legacy, &config_dir);
+        }
 
         // Ensure config directory exists
         if let Err(e) = std::fs::create_dir_all(&config_dir) {
@@ -162,12 +168,113 @@ impl Default for ConfigManager {
 fn get_config_dir() -> PathBuf {
     dirs::config_dir()
         .unwrap_or_else(std::env::temp_dir)
-        .join("NotepadRust")
+        .join(CONFIG_DIR_NAME)
+}
+
+/// Name of the configuration folder under `%APPDATA%`.
+const CONFIG_DIR_NAME: &str = "Atramentum";
+/// Folder used before the editor was renamed from NotepadRust.
+const LEGACY_CONFIG_DIR_NAME: &str = "NotepadRust";
+/// Runtime-only files that must not be carried over.
+const MIGRATION_SKIP: &[&str] = &["instance.lock"];
+
+/// Copy the legacy config folder to `new` if `new` doesn't exist yet.
+///
+/// The old folder is left untouched (an older build may still use it). If
+/// the copy fails half-way, the partial new folder is removed so the next
+/// launch retries. Returns true if a migration happened.
+fn migrate_legacy_config(legacy: &Path, new: &Path) -> bool {
+    if new.exists() || !legacy.is_dir() {
+        return false;
+    }
+    match copy_dir_recursive(legacy, new) {
+        Ok(()) => {
+            info!("Migrated configuration from {:?} to {:?}", legacy, new);
+            true
+        }
+        Err(e) => {
+            warn!("Failed to migrate configuration from {:?}: {}", legacy, e);
+            let _ = std::fs::remove_dir_all(new);
+            false
+        }
+    }
+}
+
+fn copy_dir_recursive(src: &Path, dst: &Path) -> std::io::Result<()> {
+    std::fs::create_dir_all(dst)?;
+    for entry in std::fs::read_dir(src)? {
+        let entry = entry?;
+        let name = entry.file_name();
+        if MIGRATION_SKIP.iter().any(|s| name == *s) {
+            continue;
+        }
+        let target = dst.join(&name);
+        if entry.file_type()?.is_dir() {
+            copy_dir_recursive(&entry.path(), &target)?;
+        } else {
+            std::fs::copy(entry.path(), &target)?;
+        }
+    }
+    Ok(())
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn migrates_legacy_config_once() {
+        let root = std::env::temp_dir().join(format!("nr-config-migrate-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        let legacy = root.join("NotepadRust");
+        let new = root.join("Atramentum");
+        std::fs::create_dir_all(legacy.join("themes")).unwrap();
+        std::fs::write(
+            legacy.join("settings.toml"),
+            "[editor]
+font_size = 20.0
+",
+        )
+        .unwrap();
+        std::fs::write(legacy.join("themes").join("mine.toml"), "x").unwrap();
+        std::fs::write(
+            legacy.join("instance.lock"),
+            "1
+token
+",
+        )
+        .unwrap();
+
+        assert!(migrate_legacy_config(&legacy, &new));
+        assert_eq!(
+            std::fs::read_to_string(new.join("settings.toml")).unwrap(),
+            "[editor]
+font_size = 20.0
+"
+        );
+        assert!(new.join("themes").join("mine.toml").is_file());
+        assert!(!new.join("instance.lock").exists());
+        assert!(
+            legacy.join("settings.toml").is_file(),
+            "legacy folder is kept"
+        );
+
+        // Never overwrites an existing new folder.
+        std::fs::write(legacy.join("settings.toml"), "changed").unwrap();
+        assert!(!migrate_legacy_config(&legacy, &new));
+        assert_ne!(
+            std::fs::read_to_string(new.join("settings.toml")).unwrap(),
+            "changed"
+        );
+
+        // Nothing to migrate.
+        assert!(!migrate_legacy_config(
+            &root.join("missing"),
+            &root.join("other")
+        ));
+        assert!(!root.join("other").exists());
+        let _ = std::fs::remove_dir_all(&root);
+    }
 
     #[test]
     fn settings_partial_toml_uses_defaults() {

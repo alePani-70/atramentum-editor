@@ -4,11 +4,11 @@
 //! global shortcut handler can be driven by the user's keybindings instead of
 //! a hardcoded list of egui keys.
 
-use crate::app::NotepadRustApp;
+use crate::app::AtramentumApp;
 use eframe::egui;
 use nr_config::Action;
 
-impl NotepadRustApp {
+impl AtramentumApp {
     /// Convert an egui key event into a configured action, if any.
     pub fn action_for_key_event(
         &self,

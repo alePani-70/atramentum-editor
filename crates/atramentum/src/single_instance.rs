@@ -1,8 +1,8 @@
 //! Single-instance support: open files in the already-running window.
 //!
-//! The first NotepadRust process becomes the *primary*: it listens on a
+//! The first Atramentum process becomes the *primary*: it listens on a
 //! loopback TCP port and records `port` + a random token in
-//! `%APPDATA%\NotepadRust\instance.lock`. A later launch (e.g. double-click in
+//! `%APPDATA%\Atramentum\instance.lock`. A later launch (e.g. double-click in
 //! Explorer) connects to that port, hands over its file paths and exits, and
 //! the primary opens them as tabs and brings its window to the front.
 //!
@@ -18,7 +18,7 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 const LOCK_FILE: &str = "instance.lock";
-const PROTOCOL: &str = "NOTEPADRUST/1";
+const PROTOCOL: &str = "ATRAMENTUM/1";
 const CONNECT_TIMEOUT: Duration = Duration::from_millis(500);
 const IO_TIMEOUT: Duration = Duration::from_secs(3);
 /// Upper bound on a request, so a stray client can't make us buffer forever.
@@ -275,7 +275,7 @@ impl StartupLock {
         use winapi::um::synchapi::{CreateMutexW, WaitForSingleObject};
         use winapi::um::winbase::{WAIT_ABANDONED, WAIT_OBJECT_0};
 
-        let name: Vec<u16> = "Local\\NotepadRust.SingleInstance.Startup"
+        let name: Vec<u16> = "Local\\Atramentum.SingleInstance.Startup"
             .encode_utf16()
             .chain(std::iter::once(0))
             .collect();

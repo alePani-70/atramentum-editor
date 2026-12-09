@@ -1,6 +1,6 @@
-//! NotepadRust - A fast, native text editor with syntax highlighting
+//! Atramentum - A fast, native text editor with syntax highlighting
 //!
-//! This is the main entry point for the NotepadRust application.
+//! This is the main entry point for the Atramentum application.
 //! It initializes the egui framework and launches the editor.
 
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
@@ -33,9 +33,9 @@ fn check_vc_runtime() {
     let dll = CString::new("vcruntime140.dll").unwrap();
     let handle = unsafe { LoadLibraryA(dll.as_ptr()) };
     if handle.is_null() {
-        let title = CString::new("NotepadRust").unwrap();
+        let title = CString::new("Atramentum").unwrap();
         let msg = CString::new(
-            "Microsoft Visual C++ Redistributable is required to run NotepadRust.\r\n\r\n\
+            "Microsoft Visual C++ Redistributable is required to run Atramentum.\r\n\r\n\
              Please download and install it from:\r\n\
              https://aka.ms/vs/17/release/vc_redist.x64.exe",
         )
@@ -123,10 +123,10 @@ fn main() -> eframe::Result<()> {
         CliArgs::Open(files) => files,
         CliArgs::Help => {
             println!(
-                "NotepadRust {}\n\
+                "Atramentum {}\n\
                  A fast, native text editor with syntax highlighting.\n\
                  \n\
-                 Usage: notepad-rust [OPTIONS] [FILE]...\n\
+                 Usage: atramentum [OPTIONS] [FILE]...\n\
                  \n\
                  Options:\n\
                  \x20 -h, --help       Print this help\n\
@@ -137,7 +137,7 @@ fn main() -> eframe::Result<()> {
             return Ok(());
         }
         CliArgs::Version => {
-            println!("NotepadRust {}", env!("CARGO_PKG_VERSION"));
+            println!("Atramentum {}", env!("CARGO_PKG_VERSION"));
             return Ok(());
         }
     };
@@ -158,13 +158,13 @@ fn main() -> eframe::Result<()> {
 
     // Launch the application
     eframe::run_native(
-        "NotepadRust",
+        "Atramentum",
         options,
         Box::new(move |cc| {
             if let Some(server) = &instance_server {
                 server.set_context(cc.egui_ctx.clone());
             }
-            let mut app = app::NotepadRustApp::new(cc, initial_files, instance_server);
+            let mut app = app::AtramentumApp::new(cc, initial_files, instance_server);
             if let Some(previous) = post_update {
                 app.show_toast(
                     format!(

@@ -1,4 +1,4 @@
-//! Built-in theme definitions for NotepadRust
+//! Built-in theme definitions for Atramentum
 //!
 //! Eighteen professionally designed themes covering dark and light variants.
 //! Each theme is stored as a TOML asset under `assets/themes/` and embedded

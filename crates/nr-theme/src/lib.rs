@@ -1,4 +1,4 @@
-//! nr-theme - Theme engine for NotepadRust
+//! nr-theme - Theme engine for Atramentum
 //!
 //! Manages syntax highlighting color schemes and UI theming.
 //! Supports 13 built-in themes and custom user-defined themes.

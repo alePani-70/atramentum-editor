@@ -1,5 +1,5 @@
 [package]
-name = "notepad-rust"
+name = "atramentum"
 version.workspace = true
 edition.workspace = true
 authors.workspace = true
@@ -7,7 +7,7 @@ license.workspace = true
 description = "A fast, native text editor with syntax highlighting"
 
 [[bin]]
-name = "notepad-rust"
+name = "atramentum"
 path = "src/main.rs"
 
 [dependencies]

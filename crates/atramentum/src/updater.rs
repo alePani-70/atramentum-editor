@@ -19,12 +19,12 @@ use std::time::{Duration, Instant};
 
 pub const RELEASES_PAGE: &str = "https://github.com/alePani-70/notepad-rust/releases/latest";
 const API_URL: &str = "https://api.github.com/repos/alePani-70/notepad-rust/releases/latest";
-const ZIP_ASSET: &str = "notepad-rust-windows.zip";
-const SHA_ASSET: &str = "notepad-rust-windows.zip.sha256";
+const ZIP_ASSET: &str = "atramentum-windows.zip";
+const SHA_ASSET: &str = "atramentum-windows.zip.sha256";
 /// Name of the executable inside the release zip.
-const EXE_IN_ZIP: &str = "notepad-rust.exe";
+const EXE_IN_ZIP: &str = "atramentum.exe";
 /// Generic client name; GitHub rejects API requests without a User-Agent.
-const USER_AGENT: &str = "notepad-rust-updater";
+const USER_AGENT: &str = "atramentum-updater";
 /// Minimum time between automatic checks.
 pub const AUTO_CHECK_INTERVAL_SECS: u64 = 24 * 60 * 60;
 /// Command-line flag the freshly installed exe is started with.
@@ -271,7 +271,7 @@ fn download_and_stage(
     let expected = parse_sha256_file(&sha_text).ok_or("checksum file is malformed")?;
 
     let work = std::env::temp_dir()
-        .join("notepad-rust-update")
+        .join("atramentum-update")
         .join(release.version.to_string());
     let _ = std::fs::remove_dir_all(&work);
     std::fs::create_dir_all(&work).map_err(|e| format!("cannot create {}: {e}", work.display()))?;
@@ -467,7 +467,7 @@ pub fn cleanup_old_exe(retry: bool) {
             }
         }
         // Leftover staging files are not needed after an update either.
-        let _ = std::fs::remove_dir_all(std::env::temp_dir().join("notepad-rust-update"));
+        let _ = std::fs::remove_dir_all(std::env::temp_dir().join("atramentum-update"));
     });
 }
 
@@ -492,8 +492,8 @@ mod tests {
         format!(
             r#"{{"tag_name":"{tag}","body":"notes","html_url":"https://example/r",{extra}
                "assets":[
-                 {{"name":"notepad-rust-windows.zip","browser_download_url":"https://example/z","size":42}},
-                 {{"name":"notepad-rust-windows.zip.sha256","browser_download_url":"https://example/s","size":64}}
+                 {{"name":"atramentum-windows.zip","browser_download_url":"https://example/z","size":42}},
+                 {{"name":"atramentum-windows.zip.sha256","browser_download_url":"https://example/s","size":64}}
                ]}}"#
         )
     }
@@ -572,7 +572,7 @@ mod tests {
     #[test]
     fn release_without_checksum_is_not_installable() {
         let json = r#"{"tag_name":"v9.0.0","html_url":"","assets":[
-            {"name":"notepad-rust-windows.zip","browser_download_url":"https://example/z","size":1}]}"#;
+            {"name":"atramentum-windows.zip","browser_download_url":"https://example/z","size":1}]}"#;
         let r = evaluate_release(json, &v("0.3.0"), None).unwrap().unwrap();
         assert!(!r.installable());
         assert_eq!(r.html_url, RELEASES_PAGE);
@@ -583,7 +583,7 @@ mod tests {
         let d = "A".repeat(64);
         assert_eq!(parse_sha256_file(&d), Some("a".repeat(64)));
         assert_eq!(
-            parse_sha256_file(&format!("\u{feff}{d}  notepad-rust-windows.zip\r\n")),
+            parse_sha256_file(&format!("\u{feff}{d}  atramentum-windows.zip\r\n")),
             Some("a".repeat(64))
         );
         assert_eq!(parse_sha256_file("abc"), None);
@@ -631,19 +631,19 @@ mod tests {
         {
             let mut w = zip::ZipWriter::new(File::create(&ok_path).unwrap());
             let opts = zip::write::SimpleFileOptions::default();
-            w.start_file("notepad-rust.exe", opts).unwrap();
+            w.start_file("atramentum.exe", opts).unwrap();
             w.write_all(b"MZ").unwrap();
             w.start_file("Doc/readme.md", opts).unwrap();
             w.write_all(b"# hi").unwrap();
             w.finish().unwrap();
         }
         extract_zip(&ok_path, &dir.join("ok")).unwrap();
-        assert!(dir.join("ok").join("notepad-rust.exe").is_file());
+        assert!(dir.join("ok").join("atramentum.exe").is_file());
         assert!(dir.join("ok").join("Doc").join("readme.md").is_file());
         let _ = std::fs::remove_dir_all(&dir);
     }
 
-    /// Hits the real GitHub API: `cargo test -p notepad-rust -- --ignored`.
+    /// Hits the real GitHub API: `cargo test -p atramentum -- --ignored`.
     #[test]
     #[ignore]
     fn live_check_against_github() {
@@ -655,8 +655,8 @@ mod tests {
     #[test]
     fn old_exe_name() {
         assert_eq!(
-            old_exe_path(Path::new(r"C:\apps\notepad-rust.exe")),
-            PathBuf::from(r"C:\apps\notepad-rust.exe.old")
+            old_exe_path(Path::new(r"C:\apps\atramentum.exe")),
+            PathBuf::from(r"C:\apps\atramentum.exe.old")
         );
     }
 }

@@ -1,6 +1,6 @@
 # In-App Update — Spec
 
-**Status:** Implemented (`updater.rs`, `update_dialog.rs`) · **Target:** v0.4.0 · **Crate:** `notepad-rust` (new module `updater.rs`)
+**Status:** Implemented (`updater.rs`, `update_dialog.rs`) · **Target:** v0.4.0 · **Crate:** `atramentum` (new module `updater.rs`)
 
 ## Goal
 
@@ -11,15 +11,15 @@ confirm — downloads it, swaps the executable and restarts with the session int
 
 - Endpoint: `GET https://api.github.com/repos/alePani-70/notepad-rust/releases/latest`
   (this endpoint already excludes drafts and pre-releases).
-- Headers: `Accept: application/vnd.github+json`, `User-Agent: notepad-rust-updater`
+- Headers: `Accept: application/vnd.github+json`, `User-Agent: atramentum-updater`
   (GitHub rejects requests without a UA). Unauthenticated limit is 60 req/h per IP —
   plenty for the cadence below.
 - Fields used: `tag_name`, `body` (release notes), `html_url`, and `assets[]`
   (`name`, `browser_download_url`, `size`).
 - Release contract (enforced by the release checklist, §7):
   - tag = `v` + workspace `version` in `Cargo.toml` (e.g. `v0.4.0`);
-  - asset `notepad-rust-windows.zip` (exe + `Doc/`, as produced by `package.bat`);
-  - asset `notepad-rust-windows.zip.sha256` (hex digest, one line).
+  - asset `atramentum-windows.zip` (exe + `Doc/`, as produced by `package.bat`);
+  - asset `atramentum-windows.zip.sha256` (hex digest, one line).
 
 ## 2. Version comparison
 
@@ -51,7 +51,7 @@ pub struct UpdateSettings {
 
 An egui modal window, "Update available":
 
-- "NotepadRust **0.4.0** is available — you have 0.3.0."
+- "Atramentum **0.4.0** is available — you have 0.3.0."
 - Release notes (`body`) in a scrollable area of at most 300 px, rendered with the existing
   `markdown_preview` renderer.
 - Buttons: **Update now** · **Later** · **Skip this version** · link "View on GitHub" (`html_url`).
@@ -60,17 +60,17 @@ An egui modal window, "Update available":
 
 ## 5. Update procedure (after "Update now")
 
-1. **Download** `browser_download_url` to `%TEMP%\notepad-rust-update\<version>\`
+1. **Download** `browser_download_url` to `%TEMP%\atramentum-update\<version>\`
    on the worker thread, streaming and reporting progress.
 2. **Verify:** downloaded size == `size`, and SHA-256 matches the `.sha256` asset.
    On any mismatch, abort and show the error. If the checksum asset is missing,
    don't install; offer "Open download page" instead.
-3. **Extract** `notepad-rust.exe` (and `Doc/`) from the zip with the `zip` crate. Reject
+3. **Extract** `atramentum.exe` (and `Doc/`) from the zip with the `zip` crate. Reject
    entries containing `..` or absolute paths.
 4. **Unsaved work:** run the same dirty-tab check as on window close. If the user cancels
    at this point, keep the downloaded files and stop. Then save the session so tabs reopen.
 5. **Swap.** Windows won't let you overwrite a running exe, but it does let you rename one:
-   - `current_exe()` → rename to `notepad-rust.exe.old`
+   - `current_exe()` → rename to `atramentum.exe.old`
    - move the new exe to the original path (same folder, so it's an atomic rename);
      if that fails, rename `.old` back (rollback)
    - replace `Doc/` next to the exe (best effort).
@@ -81,7 +81,7 @@ An egui modal window, "Update available":
 6. **Restart:** shut down the single-instance server and remove `instance.lock`
    **before** spawning, then spawn the new exe with `--post-update <old-version>` and exit.
    Otherwise the new process would forward its files to the old, exiting process.
-7. **Next launch:** if `notepad-rust.exe.old` exists, delete it (retry silently on
+7. **Next launch:** if `atramentum.exe.old` exists, delete it (retry silently on
    the next launch if it's still locked). With `--post-update`, show a toast:
    "Updated to 0.4.0".
 
@@ -105,8 +105,8 @@ to create a temp file in the exe's folder, and offer "Open download page" instea
 ## 7. Release process changes
 
 - `package.bat`: after zipping, write the hash:
-  `powershell "(Get-FileHash notepad-rust-windows.zip -Algorithm SHA256).Hash.ToLower() | Set-Content -NoNewline notepad-rust-windows.zip.sha256"`
-- Publish: `gh release create vX.Y.Z notepad-rust-windows.zip notepad-rust-windows.zip.sha256 --notes-file ...`
+  `powershell "(Get-FileHash atramentum-windows.zip -Algorithm SHA256).Hash.ToLower() | Set-Content -NoNewline atramentum-windows.zip.sha256"`
+- Publish: `gh release create vX.Y.Z atramentum-windows.zip atramentum-windows.zip.sha256 --notes-file ...`
 - Checklist: bump `Cargo.toml` version → build → package → tag must equal version.
 
 ## 8. Testing

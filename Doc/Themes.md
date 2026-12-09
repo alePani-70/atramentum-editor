@@ -1,24 +1,24 @@
-# NotepadRust Themes
+# Atramentum Themes
 
 ## File location
 
 Custom themes are TOML files placed in the `themes/` subdirectory of the config folder:
 
 ```
-%APPDATA%\NotepadRust\themes\my-theme.toml
+%APPDATA%\Atramentum\themes\my-theme.toml
 ```
 
 On a typical Windows install this expands to:
 
 ```
-C:\Users\<you>\AppData\Roaming\NotepadRust\themes\my-theme.toml
+C:\Users\<you>\AppData\Roaming\Atramentum\themes\my-theme.toml
 ```
 
-Custom themes are loaded automatically from `%APPDATA%\NotepadRust\themes\` at startup.
+Custom themes are loaded automatically from `%APPDATA%\Atramentum\themes\` at startup.
 
 ## Switching themes
 
-The active theme is read from `%APPDATA%\NotepadRust\settings.toml`:
+The active theme is read from `%APPDATA%\Atramentum\settings.toml`:
 
 ```toml
 [theme]
@@ -31,7 +31,7 @@ The value must match the `name` field inside the theme file exactly (case-sensit
 
 ## Built-in themes
 
-NotepadRust ships 18 built-in themes (switch via View → Theme, or
+Atramentum ships 18 built-in themes (switch via View → Theme, or
 Settings → Preferences):
 
 - **Deep Sea** *(default)* — deep ocean blues and sea greens

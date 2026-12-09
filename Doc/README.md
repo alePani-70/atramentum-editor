@@ -1,19 +1,19 @@
-# NotepadRust
+# Atramentum
 
 A fast, native text editor for Windows built with Rust.  No installation required — just run
 the executable.  The only runtime dependency is the Visual C++ Redistributable.
 
 ## Running
 
-Double-click `notepad-rust.exe`, or launch it from the command line:
+Double-click `atramentum.exe`, or launch it from the command line:
 
 ```
-notepad-rust.exe [file ...]
+atramentum.exe [file ...]
 ```
 
 Multiple files can be passed; each opens in its own tab.  You can also drag files onto the
 editor window, or right-click any file in Windows Explorer and choose **Open with →
-NotepadRust**.
+Atramentum**.
 
 ## System requirements
 
@@ -37,7 +37,7 @@ NotepadRust**.
 All configuration is stored in:
 
 ```
-%APPDATA%\NotepadRust\
+%APPDATA%\Atramentum\
 ```
 
 You can open this folder directly from **Settings → Open Settings Folder** inside the editor.

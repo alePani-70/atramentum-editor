@@ -16,5 +16,5 @@ desktop.ini
 # Backups / scratch
 *.bak
 *.rs.bk
-notepad-rust-dist/
+atramentum-dist/
 *.zip.sha256
