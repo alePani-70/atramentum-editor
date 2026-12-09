@@ -28,7 +28,16 @@ REM Create zip file using PowerShell
 powershell -Command "Compress-Archive -Path '%DIST_DIR%\*' -DestinationPath 'atramentum-windows.zip' -Force"
 
 REM SHA-256 checksum, required by the in-app updater (see UPDATE_SPEC.md)
-powershell -Command "(Get-FileHash 'atramentum-windows.zip' -Algorithm SHA256).Hash.ToLower() | Set-Content -NoNewline 'atramentum-windows.zip.sha256'"
+REM (certutil, not Get-FileHash: when cmd is started from PowerShell 7 the
+REM inherited PSModulePath hides Get-FileHash from Windows PowerShell 5.)
+set HASH=
+for /f "skip=1 delims=" %%H in ('certutil -hashfile atramentum-windows.zip SHA256 ^| findstr /v /c:"CertUtil"') do if not defined HASH set "HASH=%%H"
+set "HASH=%HASH: =%"
+if not defined HASH (
+    echo ERROR: could not compute the SHA-256 checksum.
+    exit /b 1
+)
+<nul set /p "=%HASH%" > atramentum-windows.zip.sha256
 
 echo.
 echo Done! Distribution package created:

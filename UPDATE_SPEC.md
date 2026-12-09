@@ -105,7 +105,7 @@ to create a temp file in the exe's folder, and offer "Open download page" instea
 ## 7. Release process changes
 
 - `package.bat`: after zipping, write the hash:
-  `powershell "(Get-FileHash atramentum-windows.zip -Algorithm SHA256).Hash.ToLower() | Set-Content -NoNewline atramentum-windows.zip.sha256"`
+  `certutil -hashfile atramentum-windows.zip SHA256` (lowercase hex, no newline) → `atramentum-windows.zip.sha256`
 - Publish: `gh release create vX.Y.Z atramentum-windows.zip atramentum-windows.zip.sha256 --notes-file ...`
 - Checklist: bump `Cargo.toml` version → build → package → tag must equal version.
 
