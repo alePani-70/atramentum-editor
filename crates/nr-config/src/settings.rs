@@ -16,6 +16,8 @@ pub struct Settings {
     pub search: SearchSettings,
     #[serde(rename = "files")]
     pub files: FileSettings,
+    #[serde(rename = "update")]
+    pub update: UpdateSettings,
 }
 
 impl Default for Settings {
@@ -26,6 +28,29 @@ impl Default for Settings {
             theme: ThemeSettings::default(),
             search: SearchSettings::default(),
             files: FileSettings::default(),
+            update: UpdateSettings::default(),
+        }
+    }
+}
+
+/// In-app update settings
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(default)]
+pub struct UpdateSettings {
+    /// Check GitHub for a newer release at startup (at most once per day)
+    pub auto_check: bool,
+    /// Unix time (seconds) of the last successful check
+    pub last_check_unix: u64,
+    /// Version the user chose to skip; automatic checks don't offer it again
+    pub skipped_version: Option<String>,
+}
+
+impl Default for UpdateSettings {
+    fn default() -> Self {
+        Self {
+            auto_check: true,
+            last_check_unix: 0,
+            skipped_version: None,
         }
     }
 }

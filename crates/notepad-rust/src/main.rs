@@ -16,6 +16,8 @@ mod sidebar;
 mod single_instance;
 mod status_bar;
 mod syntax_highlighter;
+mod update_dialog;
+mod updater;
 
 use eframe::NativeOptions;
 use std::path::PathBuf;
@@ -140,6 +142,10 @@ fn main() -> eframe::Result<()> {
         }
     };
 
+    // Started by the updater after replacing the exe?
+    let post_update = updater::post_update_arg(&argv);
+    updater::cleanup_old_exe(post_update.is_some());
+
     // Hand the files to an already-running window if the user wants that.
     let instance_server = match single_instance::startup(
         config.config_dir(),
@@ -158,7 +164,18 @@ fn main() -> eframe::Result<()> {
             if let Some(server) = &instance_server {
                 server.set_context(cc.egui_ctx.clone());
             }
-            Box::new(app::NotepadRustApp::new(cc, initial_files, instance_server))
+            let mut app = app::NotepadRustApp::new(cc, initial_files, instance_server);
+            if let Some(previous) = post_update {
+                app.show_toast(
+                    format!(
+                        "Updated to {} (from {})",
+                        env!("CARGO_PKG_VERSION"),
+                        previous
+                    ),
+                    app::ToastKind::Success,
+                );
+            }
+            Box::new(app)
         }),
     )
 }

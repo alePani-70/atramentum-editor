@@ -340,6 +340,8 @@ pub struct NotepadRustApp {
     pub prefs_settings_edit: Option<nr_config::Settings>,
     /// Receives files forwarded by later launches (single-instance mode)
     instance_server: Option<crate::single_instance::InstanceServer>,
+    /// In-app update state (see update_dialog.rs)
+    pub update: crate::update_dialog::UpdateState,
     /// A window close was requested while documents had unsaved changes
     quit_pending: bool,
     /// Close All was interrupted by a modified document; resume after the prompt
@@ -491,6 +493,7 @@ impl NotepadRustApp {
             prefs_theme_backup: None,
             prefs_settings_edit: None,
             instance_server,
+            update: Default::default(),
             quit_pending: false,
             close_all_pending: false,
             reload_pending: VecDeque::new(),
@@ -691,6 +694,12 @@ impl NotepadRustApp {
                 None
             }
         }
+    }
+
+    /// Stop accepting files from other launches and remove the instance
+    /// lock, so a process started now becomes the new primary.
+    pub fn release_instance_server(&mut self) {
+        self.instance_server = None;
     }
 
     /// Open files that a second launch handed to this (primary) instance.
@@ -1120,8 +1129,10 @@ impl NotepadRustApp {
                         if ui.button("  Cancel  ").clicked() {
                             self.close_confirm_doc = None;
                             self.close_confirm_visible = false;
-                            // Abort any pending quit / close-all operation.
+                            // Abort any pending quit / close-all operation
+                            // (including a restart to install an update).
                             self.quit_pending = false;
+                            self.update.restart_with = None;
                             self.close_all_pending = false;
                         }
                         if ui.button("Don't Save").clicked() {
@@ -1813,6 +1824,9 @@ impl NotepadRustApp {
         // Open files forwarded by another launch and bring this window forward.
         self.handle_forwarded_files(ctx);
 
+        // Scheduled update check and update worker events.
+        self.poll_updates(ctx);
+
         // Watch open files for external changes: poll at most once per second
         // (Notepad++-style), plus immediately when the window regains focus
         // (Visual Studio-style).
@@ -2088,6 +2102,9 @@ impl eframe::App for NotepadRustApp {
             self.close_confirm_dialog(ctx);
         }
 
+        // Render update dialog
+        self.update_dialog(ctx);
+
         // Render "file changed on disk" prompt
         if self.reload_confirm_doc.is_some() {
             self.reload_dialog(ctx);
@@ -2209,6 +2226,9 @@ impl eframe::App for NotepadRustApp {
 
         // Save configuration on exit
         self.config.save();
+
+        // "Restart now" from the update dialog: swap the exe and relaunch.
+        self.install_pending_update();
     }
 }
 

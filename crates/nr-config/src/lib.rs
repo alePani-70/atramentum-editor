@@ -11,6 +11,7 @@ pub use keybindings::{Action, KeyBindings, KeyChord};
 pub use session::{DocumentState, Session};
 pub use settings::{
     EditorSettings, FileSettings, SearchSettings, Settings, ThemeSettings, UISettings,
+    UpdateSettings,
 };
 
 use std::path::{Path, PathBuf};

@@ -425,6 +425,11 @@ impl NotepadRustApp {
 
                     // Help Menu
                     ui.menu_button("Help", |ui| {
+                        if ui.button("Check for Updates...").clicked() {
+                            self.check_for_updates_manual(ctx);
+                            ui.close_menu();
+                        }
+                        ui.separator();
                         if ui.button("About NotepadRust").clicked() {
                             self.about_visible = true;
                             ui.close_menu();

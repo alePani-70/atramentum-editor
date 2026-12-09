@@ -572,7 +572,7 @@ impl NotepadRustApp {
                     ui.heading("NotepadRust");
                     ui.label("A fast, native text editor with syntax highlighting");
                     ui.label("");
-                    ui.label("Version: 0.1.0");
+                    ui.label(format!("Version: {}", env!("CARGO_PKG_VERSION")));
                     ui.label("Built with Rust + egui");
                     ui.label("");
                     ui.label("NotepadRust Team");
