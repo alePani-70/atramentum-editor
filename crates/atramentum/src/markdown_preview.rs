@@ -6,10 +6,10 @@
 //! path (`handle_editor_input` and friends are never called while the
 //! preview is showing).
 
-use crate::app::NotepadRustApp;
+use crate::app::AtramentumApp;
 use eframe::egui;
 
-impl NotepadRustApp {
+impl AtramentumApp {
     /// Render the read-only Markdown preview for `doc_id`. Not editable;
     /// scrollable via mouse wheel/scrollbar and PageUp/PageDown.
     pub fn render_markdown_preview(&mut self, ui: &mut egui::Ui, doc_id: nr_core::DocumentId) {

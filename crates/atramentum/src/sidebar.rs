@@ -1,9 +1,9 @@
 //! Sidebar implementation - Explorer, Search, and Outline panels
 
-use crate::app::{NotepadRustApp, SidebarPanel};
+use crate::app::{AtramentumApp, SidebarPanel};
 use eframe::egui;
 
-impl NotepadRustApp {
+impl AtramentumApp {
     /// Render the sidebar content based on the active panel
     pub fn sidebar_content(&mut self, ui: &mut egui::Ui) {
         let (accent, sep, fg) = {

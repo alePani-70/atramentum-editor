@@ -1,6 +1,6 @@
 //! Main application state and UI composition
 //!
-//! NotepadRustApp is the central struct that manages all editor state
+//! AtramentumApp is the central struct that manages all editor state
 //! and coordinates between UI components. It implements egui's App trait.
 
 use eframe::egui;
@@ -208,7 +208,7 @@ pub struct Toast {
 }
 
 /// The main application state
-pub struct NotepadRustApp {
+pub struct AtramentumApp {
     /// Open documents by ID
     pub documents: HashMap<DocumentId, Document>,
     /// Document tab order
@@ -340,6 +340,8 @@ pub struct NotepadRustApp {
     pub prefs_settings_edit: Option<nr_config::Settings>,
     /// Receives files forwarded by later launches (single-instance mode)
     instance_server: Option<crate::single_instance::InstanceServer>,
+    /// In-app update state (see update_dialog.rs)
+    pub update: crate::update_dialog::UpdateState,
     /// A window close was requested while documents had unsaved changes
     quit_pending: bool,
     /// Close All was interrupted by a modified document; resume after the prompt
@@ -401,7 +403,7 @@ fn load_user_themes(theme_manager: &mut ThemeManager, config_dir: &std::path::Pa
     }
 }
 
-impl NotepadRustApp {
+impl AtramentumApp {
     /// Create a new application instance
     pub fn new(
         _cc: &eframe::CreationContext<'_>,
@@ -491,6 +493,7 @@ impl NotepadRustApp {
             prefs_theme_backup: None,
             prefs_settings_edit: None,
             instance_server,
+            update: Default::default(),
             quit_pending: false,
             close_all_pending: false,
             reload_pending: VecDeque::new(),
@@ -691,6 +694,12 @@ impl NotepadRustApp {
                 None
             }
         }
+    }
+
+    /// Stop accepting files from other launches and remove the instance
+    /// lock, so a process started now becomes the new primary.
+    pub fn release_instance_server(&mut self) {
+        self.instance_server = None;
     }
 
     /// Open files that a second launch handed to this (primary) instance.
@@ -1120,8 +1129,10 @@ impl NotepadRustApp {
                         if ui.button("  Cancel  ").clicked() {
                             self.close_confirm_doc = None;
                             self.close_confirm_visible = false;
-                            // Abort any pending quit / close-all operation.
+                            // Abort any pending quit / close-all operation
+                            // (including a restart to install an update).
                             self.quit_pending = false;
+                            self.update.restart_with = None;
                             self.close_all_pending = false;
                         }
                         if ui.button("Don't Save").clicked() {
@@ -1310,12 +1321,12 @@ impl NotepadRustApp {
                 if file_exists {
                     if is_dirty {
                         ui.label(format!(
-                            "'{}' has been modified outside NotepadRust.\nReloading will discard your unsaved changes.",
+                            "'{}' has been modified outside Atramentum.\nReloading will discard your unsaved changes.",
                             title
                         ));
                     } else {
                         ui.label(format!(
-                            "'{}' has been modified outside NotepadRust.\nReload it from disk?",
+                            "'{}' has been modified outside Atramentum.\nReload it from disk?",
                             title
                         ));
                     }
@@ -1813,6 +1824,9 @@ impl NotepadRustApp {
         // Open files forwarded by another launch and bring this window forward.
         self.handle_forwarded_files(ctx);
 
+        // Scheduled update check and update worker events.
+        self.poll_updates(ctx);
+
         // Watch open files for external changes: poll at most once per second
         // (Notepad++-style), plus immediately when the window regains focus
         // (Visual Studio-style).
@@ -1929,7 +1943,7 @@ impl NotepadRustApp {
     }
 }
 
-impl NotepadRustApp {
+impl AtramentumApp {
     /// Apply the active theme to the egui visual style
     fn apply_theme_style(&mut self, ctx: &egui::Context) {
         let theme = self.theme_manager.active_theme();
@@ -2025,7 +2039,7 @@ impl NotepadRustApp {
     }
 }
 
-impl eframe::App for NotepadRustApp {
+impl eframe::App for AtramentumApp {
     fn update(&mut self, ctx: &egui::Context, frame: &mut eframe::Frame) {
         // Update logic
         self.update(ctx, frame);
@@ -2087,6 +2101,9 @@ impl eframe::App for NotepadRustApp {
         if self.close_confirm_visible {
             self.close_confirm_dialog(ctx);
         }
+
+        // Render update dialog
+        self.update_dialog(ctx);
 
         // Render "file changed on disk" prompt
         if self.reload_confirm_doc.is_some() {
@@ -2209,6 +2226,9 @@ impl eframe::App for NotepadRustApp {
 
         // Save configuration on exit
         self.config.save();
+
+        // "Restart now" from the update dialog: swap the exe and relaunch.
+        self.install_pending_update();
     }
 }
 
@@ -2220,7 +2240,7 @@ mod tests {
     #[test]
     fn write_file_atomic_writes_and_cleans_up() {
         let dir =
-            std::env::temp_dir().join(format!("notepad-rust-atomic-test-{}", std::process::id()));
+            std::env::temp_dir().join(format!("atramentum-atomic-test-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
 
         // Success: content written, no temp file left behind.
@@ -2287,7 +2307,7 @@ mod tests {
     #[test]
     fn folder_search_streams_results_and_respects_recursion() {
         let dir =
-            std::env::temp_dir().join(format!("notepad-rust-search-test-{}", std::process::id()));
+            std::env::temp_dir().join(format!("atramentum-search-test-{}", std::process::id()));
         std::fs::create_dir_all(dir.join("sub")).unwrap();
         std::fs::write(dir.join("a.txt"), "hello world\n").unwrap();
         std::fs::write(dir.join("sub").join("b.txt"), "say hello again\n").unwrap();
@@ -2338,7 +2358,7 @@ mod tests {
     #[test]
     fn folder_search_stops_when_cancelled() {
         let dir = std::env::temp_dir().join(format!(
-            "notepad-rust-search-cancel-test-{}",
+            "atramentum-search-cancel-test-{}",
             std::process::id()
         ));
         std::fs::create_dir_all(&dir).unwrap();
@@ -2370,7 +2390,7 @@ mod tests {
     fn user_themes_are_loaded_from_config_themes_dir() {
         // Unique temp dir per test run.
         let dir =
-            std::env::temp_dir().join(format!("notepad-rust-theme-test-{}", std::process::id()));
+            std::env::temp_dir().join(format!("atramentum-theme-test-{}", std::process::id()));
         let themes_dir = dir.join("themes");
         std::fs::create_dir_all(&themes_dir).unwrap();
         std::fs::write(themes_dir.join("custom.toml"), "name = \"My Custom\"\n").unwrap();

@@ -1,6 +1,6 @@
-# NotepadRust — User Manual
+# Atramentum — User Manual
 
-NotepadRust is a fast, native text editor built with Rust.  This manual covers
+Atramentum is a fast, native text editor built with Rust.  This manual covers
 every feature available in the current release.
 
 ---
@@ -29,8 +29,8 @@ every feature available in the current release.
 | Method | How |
 |---|---|
 | From the menu | File → Open… |
-| From the command line | `notepad-rust.exe path/to/file.txt` |
-| Windows Explorer | Right-click a file → Open with → NotepadRust |
+| From the command line | `atramentum.exe path/to/file.txt` |
+| Windows Explorer | Right-click a file → Open with → Atramentum |
 | Drag and drop | Drag one or more files onto the editor window |
 
 Multiple file paths can be passed on the command line; each opens in its own tab.
@@ -49,7 +49,7 @@ shows a confirmation dialog offering to Save, Don't Save, or Cancel.
 
 ### External changes (file monitoring)
 
-NotepadRust watches every open file for changes made by other programs —
+Atramentum watches every open file for changes made by other programs —
 like Notepad++'s "File Status Auto-Detection" and Visual Studio's "Detect when
 file is changed outside the environment".  Files are polled once per second
 and re-checked immediately when the window regains focus.
@@ -302,7 +302,7 @@ opened.  Use the **Language** menu to override it for the active document.
 
 ### Encoding
 
-NotepadRust auto-detects the file encoding when opening:
+Atramentum auto-detects the file encoding when opening:
 
 | Encoding | Detection method |
 |---|---|

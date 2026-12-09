@@ -1,4 +1,4 @@
-# NotepadRust — Architecture & API Spec for AI Agents
+# Atramentum — Architecture & API Spec for AI Agents
 
 > This document is intended as a quick reference for AI coding agents. It describes
 > the overall design, the public APIs of each crate, the data-flow between the GUI
@@ -8,15 +8,15 @@
 
 ## 1. Project overview
 
-NotepadRust is a native Windows text editor written in Rust. It uses the
+Atramentum is a native Windows text editor written in Rust. It uses the
 **egui/eframe 0.24** immediate-mode GUI framework. The workspace is split into a
 small GUI binary crate and five backend library crates.
 
 ```text
-Workspace root: C:\Users\apani\Dev\notepad-rust
+Workspace root: C:\Users\apani\Dev\atramentum
 
 Cargo workspace members
-├── notepad-rust   (bin) GUI application
+├── atramentum   (bin) GUI application
 ├── nr-core        document model + editing + encoding + undo
 ├── nr-config      settings / keybindings / session persistence
 ├── nr-theme       colour theme manager + 13 built-in themes
@@ -27,11 +27,11 @@ Cargo workspace members
 ### Build / test commands
 
 ```powershell
-cd C:\Users\apani\Dev\notepad-rust
+cd C:\Users\apani\Dev\atramentum
 
 cargo build --workspace
 cargo test --workspace
-cargo run -p notepad-rust
+cargo run -p atramentum
 
 # Windows release bundle (creates the .zip package)
 .\package.bat
@@ -39,7 +39,7 @@ cargo run -p notepad-rust
 
 Tests are embedded in each crate with `#[cfg(test)]` modules; there is no
 separate `tests/` directory. Workspace test count as of this writing: 168
-(`nr-core` 58, `notepad-rust` 34, `nr-format` 41, `nr-search` 17,
+(`nr-core` 58, `atramentum` 34, `nr-format` 41, `nr-search` 17,
 `nr-config` 13, `nr-theme` 5 — run `cargo test --workspace 2>&1 | grep "test result:"` to
 recheck).
 
@@ -96,7 +96,7 @@ coordinated edits in several crates.
 
 ### 2.5 Immediate-mode GUI assumptions
 
-- The entire UI is rebuilt every frame inside `NotepadRustApp::update`.
+- The entire UI is rebuilt every frame inside `AtramentumApp::update`.
 - Anything that allocates per frame (string clones, full-document `to_string()`,
   repeated layout) is a hot-path cost. See `code-suggestions.md` for historical
   per-frame hotspots (mostly fixed; a few are accepted, bounded costs — see
@@ -136,7 +136,7 @@ coordinated edits in several crates.
 
 ### 2.6 Configuration / session persistence
 
-- Config directory: `%APPDATA%\NotepadRust` (or a temp-dir fallback), obtained
+- Config directory: `%APPDATA%\Atramentum` (or a temp-dir fallback), obtained
   via `dirs::config_dir()`.
 - Files written atomically by `nr-config` and the GUI (temp file + rename).
 - Files:
@@ -539,7 +539,7 @@ the GUI no longer restores it into `self.sidebar_visible` at startup (see
   the same hardcoding property, by design — it must never call into
   `handle_editor_input`, which assumes an editable document with a cursor.
 
-## 4. GUI crate (`notepad-rust`)
+## 4. GUI crate (`atramentum`)
 
 ### 4.1 Entry point (`main.rs`)
 
@@ -550,7 +550,7 @@ the GUI no longer restores it into `self.sidebar_visible` at startup (see
   (including the maximized state), sets the window/taskbar icon from the
   embedded `assets/app_icon.png` (`eframe::icon_data::from_png_bytes` +
   `ViewportBuilder::with_icon`), and runs `eframe::run_native` with
-  `NotepadRustApp::new`.
+  `AtramentumApp::new`.
 - `build.rs` separately compiles `assets/app_icon.ico` into the Windows `.exe`
   resource via `winres` (`#[cfg(windows)]`), so the taskbar/Explorer icon
   isn't the generic default — this is independent of the PNG loaded above,
@@ -561,7 +561,7 @@ the GUI no longer restores it into `self.sidebar_visible` at startup (see
 
 ### 4.2 Central state (`app.rs`, ~2075 lines)
 
-`NotepadRustApp` (~70 fields) implements `eframe::App`.
+`AtramentumApp` (~70 fields) implements `eframe::App`.
 
 Key field groups:
 
@@ -620,7 +620,7 @@ show_toolbar, show_status_bar, show_line_numbers,
 word_wrap, highlight_current_line, font_size,
 ```
 
-`NotepadRustApp::new`:
+`AtramentumApp::new`:
 
 1. Create `ThemeManager` and `ConfigManager`; apply config settings and theme.
 2. Create an initial `"Untitled-1"` document.
@@ -646,7 +646,7 @@ hidden/shown" bug, look here first, not at session restore.
 
 ### 4.3 `update()` flow per frame
 
-`NotepadRustApp::update(ctx, frame)` runs this order every frame:
+`AtramentumApp::update(ctx, frame)` runs this order every frame:
 
 1. `self.update(ctx, frame)` — logic pass (`app.rs`, `fn update(&mut self,
    ctx: &egui::Context, _frame: &mut eframe::Frame)`):
@@ -690,7 +690,7 @@ into `config.settings`, sidebar state, and calls `config.save()`.
 
 | File | Responsibilities |
 |------|------------------|
-| `app.rs` | `NotepadRustApp` struct & constructor; document lifecycle (`new_document`, `open_file`, `save_file`, `save_as_file`, `save_all_files`, `close_tab`/`force_close_tab`, `close_all_tabs`); folder/workspace lifecycle (`open_folder`, `close_folder`); atomic file writes; close/reload confirm state machines; find/replace engine glue (`find_next_from`, `replace_current`, `replace_all`); `format_document`; toast overlay (`show_toast`/`render_toast`); logic `update()`; global shortcuts; theme application; status messages. |
+| `app.rs` | `AtramentumApp` struct & constructor; document lifecycle (`new_document`, `open_file`, `save_file`, `save_as_file`, `save_all_files`, `close_tab`/`force_close_tab`, `close_all_tabs`); folder/workspace lifecycle (`open_folder`, `close_folder`); atomic file writes; close/reload confirm state machines; find/replace engine glue (`find_next_from`, `replace_current`, `replace_all`); `format_document`; toast overlay (`show_toast`/`render_toast`); logic `update()`; global shortcuts; theme application; status messages. |
 | `menu_bar.rs` | Top menu bar (File/Edit/Search/View/Encoding/Language/Settings/Help); clipboard cut/copy/paste via `arboard`; recent-files menu; theme submenu; encoding/language submenus; View menu's Markdown Preview checkbox (disabled for non-Markdown docs). |
 | `app_toolbars.rs` | Toolbar icon buttons, including the Markdown Preview icon button (disabled for non-Markdown docs, same `ImageButton`/`add_enabled` pattern as Undo/Redo); find/replace bar UI; find-in-files dialog; go-to-line dialog; about dialog; preferences dialog. |
 | `editor_view.rs` | Tab bar rendering (hover tooltip with full path; context menu: Close / Close Others / Close All / Copy Path / Explore Folder / Open Terminal Here, the last three disabled for unsaved docs); `editor_area` (gutter, visible-line rendering, selection/cursor painting) — starts with the Markdown-preview guard, then falls through to the normal editor unchanged; click/drag/double-click handling; `handle_editor_input` for all editing keystrokes. |
@@ -776,7 +776,7 @@ into `config.settings`, sidebar state, and calls `config.save()`.
 A toggleable, read-only rendered view of the active document, gated to
 `language_id == "markdown"`. Entry points: View menu checkbox, toolbar eye
 icon, **Ctrl+Shift+V** (matches VS Code's own Markdown-preview shortcut) —
-all three call `NotepadRustApp::toggle_markdown_preview()`. Design doc:
+all three call `AtramentumApp::toggle_markdown_preview()`. Design doc:
 `.claude/plans/generic-wibbling-micali.md` (Windows path
 `C:\Users\apani\.claude\plans\`) has the original rationale in full; this
 section is the condensed, kept-current version.
@@ -949,17 +949,17 @@ ToastKind::Success | Info | Warning | Error)`.
 | Add a formatter for a new language | `nr-format/src/lib.rs`, plus implement `Formatter` (see `css.rs`/`toml.rs`/`go.rs` for three different implementation styles — hand-rolled, wrapped-crate, shelled-out-with-timeout) |
 | Add / remove a theme | `crates/nr-theme/assets/themes/*.toml` (embedded via `include_str!` in `builtin_themes.rs`) |
 | Add a new settings field | `nr-config/src/settings.rs` + load/save in `lib.rs` |
-| Add a keyboard shortcut | `Action` enum + `with_defaults()` in `nr-config/src/keybindings.rs`, dispatch arm in `notepad-rust/src/app_actions.rs::dispatch_action` — editor-internal keys are hardcoded in `notepad-rust/src/editor_view.rs::handle_editor_input` instead |
-| Change the main menu | `notepad-rust/src/menu_bar.rs` |
-| Change find/replace UI or preferences dialog | `notepad-rust/src/app_toolbars.rs` |
-| Change editor rendering, scrolling, clicks | `notepad-rust/src/editor_view.rs` |
-| Change or extend the Markdown preview | `notepad-rust/src/markdown_preview.rs` (§4.8) — do not touch `editor_view.rs` beyond its one guard clause |
-| Change sidebar behaviour | `notepad-rust/src/sidebar.rs`; sidebar *visibility* specifically is folder-driven, see §4.2.1 |
-| Change status-bar contents | `notepad-rust/src/status_bar.rs` |
-| Change syntax highlighting colours or token types | `nr-theme/src/theme.rs` + `notepad-rust/src/syntax_highlighter.rs` |
-| Add/change a toast notification | `notepad-rust/src/app.rs` (§4.9), call `self.show_toast(...)` |
-| Change window geometry / session restore | `notepad-rust/src/main.rs` + `nr-config/src/session.rs` |
-| Change the app/window icon | `notepad-rust/assets/app_icon.{png,ico}` + `main.rs`/`build.rs`; toolbar icons live in `icons/*.png` + `notepad-rust/src/icons.rs` (see `icons/README.md` for the Fluent-style palette to match) |
+| Add a keyboard shortcut | `Action` enum + `with_defaults()` in `nr-config/src/keybindings.rs`, dispatch arm in `atramentum/src/app_actions.rs::dispatch_action` — editor-internal keys are hardcoded in `atramentum/src/editor_view.rs::handle_editor_input` instead |
+| Change the main menu | `atramentum/src/menu_bar.rs` |
+| Change find/replace UI or preferences dialog | `atramentum/src/app_toolbars.rs` |
+| Change editor rendering, scrolling, clicks | `atramentum/src/editor_view.rs` |
+| Change or extend the Markdown preview | `atramentum/src/markdown_preview.rs` (§4.8) — do not touch `editor_view.rs` beyond its one guard clause |
+| Change sidebar behaviour | `atramentum/src/sidebar.rs`; sidebar *visibility* specifically is folder-driven, see §4.2.1 |
+| Change status-bar contents | `atramentum/src/status_bar.rs` |
+| Change syntax highlighting colours or token types | `nr-theme/src/theme.rs` + `atramentum/src/syntax_highlighter.rs` |
+| Add/change a toast notification | `atramentum/src/app.rs` (§4.9), call `self.show_toast(...)` |
+| Change window geometry / session restore | `atramentum/src/main.rs` + `nr-config/src/session.rs` |
+| Change the app/window icon | `atramentum/assets/app_icon.{png,ico}` + `main.rs`/`build.rs`; toolbar icons live in `icons/*.png` + `atramentum/src/icons.rs` (see `icons/README.md` for the Fluent-style palette to match) |
 
 ## 6. Known limitations
 

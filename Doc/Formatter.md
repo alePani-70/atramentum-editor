@@ -1,6 +1,6 @@
 # Document Formatting
 
-NotepadRust can automatically re-indent and pretty-print documents for supported languages.
+Atramentum can automatically re-indent and pretty-print documents for supported languages.
 
 ## How to format
 

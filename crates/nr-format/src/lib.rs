@@ -1,4 +1,4 @@
-//! Pluggable document formatting for NotepadRust.
+//! Pluggable document formatting for Atramentum.
 //!
 //! # Adding a new formatter
 //!

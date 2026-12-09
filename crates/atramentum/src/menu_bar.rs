@@ -2,10 +2,10 @@
 //!
 //! Follows the conventional menu layout established by Notepad++ and similar editors.
 
-use crate::app::NotepadRustApp;
+use crate::app::AtramentumApp;
 use eframe::egui;
 
-impl NotepadRustApp {
+impl AtramentumApp {
     /// Render the top menu bar
     pub fn menu_bar(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
         egui::TopBottomPanel::top("menu_bar")
@@ -415,17 +415,20 @@ impl NotepadRustApp {
                         }
                         ui.separator();
                         if ui.button("Open Settings Folder").clicked() {
-                            if let Some(config_dir) = dirs::config_dir() {
-                                let path = config_dir.join("NotepadRust");
-                                let _ = std::process::Command::new("explorer").arg(path).spawn();
-                            }
+                            let path = self.config.config_dir().to_path_buf();
+                            let _ = std::process::Command::new("explorer").arg(path).spawn();
                             ui.close_menu();
                         }
                     });
 
                     // Help Menu
                     ui.menu_button("Help", |ui| {
-                        if ui.button("About NotepadRust").clicked() {
+                        if ui.button("Check for Updates...").clicked() {
+                            self.check_for_updates_manual(ctx);
+                            ui.close_menu();
+                        }
+                        ui.separator();
+                        if ui.button("About Atramentum").clicked() {
                             self.about_visible = true;
                             ui.close_menu();
                         }

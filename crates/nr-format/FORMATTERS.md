@@ -111,7 +111,7 @@ pub fn with_builtins() -> Self {
 ```
 
 That's all.  The registry is initialised once when the application starts.
-No changes are needed in the main `notepad-rust` crate.
+No changes are needed in the main `atramentum` crate.
 
 ---
 

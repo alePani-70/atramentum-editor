@@ -1,4 +1,4 @@
-//! nr-core - Core document engine for NotepadRust
+//! nr-core - Core document engine for Atramentum
 //!
 //! This crate provides the fundamental text editing primitives:
 //! - Document: represents an open file with all its state

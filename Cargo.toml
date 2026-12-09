@@ -1,6 +1,6 @@
 [workspace]
 members = [
-    "crates/notepad-rust",
+    "crates/atramentum",
     "crates/nr-core",
     "crates/nr-theme",
     "crates/nr-config",
@@ -12,7 +12,7 @@ resolver = "2"
 [workspace.package]
 version = "0.3.0"
 edition = "2021"
-authors = ["NotepadRust Team"]
+authors = ["Atramentum Team"]
 license = "MIT"
 repository = "https://github.com/alePani-70/notepad-rust"
 
