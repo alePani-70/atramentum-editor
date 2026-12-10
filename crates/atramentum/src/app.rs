@@ -358,6 +358,12 @@ pub struct AtramentumApp {
     window_had_focus: bool,
 }
 
+/// Linear blend of two opaque colors: `t = 0` gives `a`, `t = 1` gives `b`.
+fn lerp_color(a: egui::Color32, b: egui::Color32, t: f32) -> egui::Color32 {
+    let mix = |x: u8, y: u8| (x as f32 + (y as f32 - x as f32) * t).round() as u8;
+    egui::Color32::from_rgb(mix(a.r(), b.r()), mix(a.g(), b.g()), mix(a.b(), b.b()))
+}
+
 /// Apply a theme change to a theme manager and persist the name in settings.
 fn apply_theme_change(
     theme_manager: &mut ThemeManager,
@@ -1952,56 +1958,91 @@ impl AtramentumApp {
             return;
         }
         self.applied_theme_name = theme.name.clone();
-        let mut style = (*ctx.style()).clone();
-        style.visuals.dark_mode = theme.is_dark;
-        style.visuals.override_text_color = Some(theme.editor_fg_color());
-        style.visuals.panel_fill = theme.ui_bg_color();
-        style.visuals.window_fill = theme.ui_bg_color();
-        // Input fields (find bar, dialogs) use the theme's input background so
-        // they read as inset fields, clearly distinct from the dialog surface.
-        style.visuals.extreme_bg_color = theme.input_bg_color();
-        style.visuals.selection.bg_fill = theme.selection_bg_color();
-        // Egui's defaults here are subtle (1px focus outline, thin text caret) —
-        // bump both so a focused field (e.g. the find/replace bar) is obviously
-        // focused and obviously has a typing cursor in it.
-        style.visuals.selection.stroke = egui::Stroke::new(2.0, theme.accent_color());
-        style.visuals.text_cursor = egui::Stroke::new(2.5, theme.accent_color());
-
-        // Widget styling: buttons get their own fill (clearly distinguishable
-        // from the dialog/panel background by shade, not just by borders),
-        // with visible hover and pressed states.
-        let widget_bg = theme.button_bg_color();
-        let hover_bg = theme.button_hover_bg_color();
-        // Active/pressed: darker than the resting button (pressed-in feel)
-        let active_bg = widget_bg.gamma_multiply(0.8);
-        style.visuals.widgets.inactive.bg_fill = widget_bg;
-        style.visuals.widgets.inactive.weak_bg_fill = widget_bg;
-        style.visuals.widgets.noninteractive.bg_fill = theme.ui_bg_color();
-        style.visuals.widgets.noninteractive.weak_bg_fill = theme.ui_bg_color();
-        // Hovered: subtle background lift so interactive elements are discoverable
-        style.visuals.widgets.hovered.bg_fill = hover_bg;
-        style.visuals.widgets.hovered.weak_bg_fill = hover_bg;
-        // Open dropdown: same as hovered
-        style.visuals.widgets.open.bg_fill = hover_bg;
-        style.visuals.widgets.open.weak_bg_fill = hover_bg;
-        // Active/pressed: slightly different from hover (pressed-in feel)
-        style.visuals.widgets.active.bg_fill = active_bg;
-        style.visuals.widgets.active.weak_bg_fill = active_bg;
-        style.visuals.faint_bg_color = theme.panel_bg_color();
-
-        // Rounded corners for a modern feel
-        style.visuals.window_rounding = egui::Rounding::same(8.0);
-        style.visuals.menu_rounding = egui::Rounding::same(6.0);
-        style.visuals.window_stroke = egui::Stroke::new(1.0, theme.separator_color());
-        style.visuals.widgets.inactive.rounding = egui::Rounding::same(6.0);
-        style.visuals.widgets.hovered.rounding = egui::Rounding::same(6.0);
-        style.visuals.widgets.active.rounding = egui::Rounding::same(6.0);
-        style.visuals.widgets.open.rounding = egui::Rounding::same(6.0);
-        style.visuals.widgets.noninteractive.rounding = egui::Rounding::same(6.0);
-
-        ctx.set_style(style);
+        ctx.set_style(themed_style(&ctx.style(), theme));
     }
+}
 
+/// Build the egui style for `theme` on top of `base` (fonts, spacing).
+fn themed_style(base: &egui::Style, theme: &nr_theme::Theme) -> egui::Style {
+    let mut style = base.clone();
+    // Start from egui's base palette matching the theme. Only flipping
+    // `dark_mode` would keep whatever palette eframe picked from the
+    // Windows light/dark setting, so with Windows in light mode a dark
+    // theme kept black `.strong()` labels, checkmarks and combo arrows.
+    style.visuals = if theme.is_dark {
+        egui::Visuals::dark()
+    } else {
+        egui::Visuals::light()
+    };
+    let fg = theme.editor_fg_color();
+    style.visuals.override_text_color = Some(fg);
+    // Text drawn from widget strokes rather than `override_text_color`:
+    // `RichText::strong()` uses `widgets.active.fg_stroke`, and glyphs
+    // (checkmarks, arrows, radio dots) use each state's fg_stroke. Use the
+    // theme's text color everywhere, a touch stronger for active/strong.
+    let strong_fg = if theme.is_dark {
+        lerp_color(fg, egui::Color32::WHITE, 0.35)
+    } else {
+        lerp_color(fg, egui::Color32::BLACK, 0.35)
+    };
+    for (w, color) in [
+        (&mut style.visuals.widgets.noninteractive, fg),
+        (&mut style.visuals.widgets.inactive, fg),
+        (&mut style.visuals.widgets.hovered, strong_fg),
+        (&mut style.visuals.widgets.active, strong_fg),
+        (&mut style.visuals.widgets.open, strong_fg),
+    ] {
+        w.fg_stroke.color = color;
+    }
+    style.visuals.hyperlink_color = theme.accent_color();
+    style.visuals.panel_fill = theme.ui_bg_color();
+    style.visuals.window_fill = theme.ui_bg_color();
+    // Input fields (find bar, dialogs) use the theme's input background so
+    // they read as inset fields, clearly distinct from the dialog surface.
+    style.visuals.extreme_bg_color = theme.input_bg_color();
+    style.visuals.selection.bg_fill = theme.selection_bg_color();
+    // Egui's defaults here are subtle (1px focus outline, thin text caret) —
+    // bump both so a focused field (e.g. the find/replace bar) is obviously
+    // focused and obviously has a typing cursor in it.
+    style.visuals.selection.stroke = egui::Stroke::new(2.0, theme.accent_color());
+    style.visuals.text_cursor = egui::Stroke::new(2.5, theme.accent_color());
+
+    // Widget styling: buttons get their own fill (clearly distinguishable
+    // from the dialog/panel background by shade, not just by borders),
+    // with visible hover and pressed states.
+    let widget_bg = theme.button_bg_color();
+    let hover_bg = theme.button_hover_bg_color();
+    // Active/pressed: darker than the resting button (pressed-in feel)
+    let active_bg = widget_bg.gamma_multiply(0.8);
+    style.visuals.widgets.inactive.bg_fill = widget_bg;
+    style.visuals.widgets.inactive.weak_bg_fill = widget_bg;
+    style.visuals.widgets.noninteractive.bg_fill = theme.ui_bg_color();
+    style.visuals.widgets.noninteractive.weak_bg_fill = theme.ui_bg_color();
+    // Hovered: subtle background lift so interactive elements are discoverable
+    style.visuals.widgets.hovered.bg_fill = hover_bg;
+    style.visuals.widgets.hovered.weak_bg_fill = hover_bg;
+    // Open dropdown: same as hovered
+    style.visuals.widgets.open.bg_fill = hover_bg;
+    style.visuals.widgets.open.weak_bg_fill = hover_bg;
+    // Active/pressed: slightly different from hover (pressed-in feel)
+    style.visuals.widgets.active.bg_fill = active_bg;
+    style.visuals.widgets.active.weak_bg_fill = active_bg;
+    style.visuals.faint_bg_color = theme.panel_bg_color();
+
+    // Rounded corners for a modern feel
+    style.visuals.window_rounding = egui::Rounding::same(8.0);
+    style.visuals.menu_rounding = egui::Rounding::same(6.0);
+    style.visuals.window_stroke = egui::Stroke::new(1.0, theme.separator_color());
+    style.visuals.widgets.inactive.rounding = egui::Rounding::same(6.0);
+    style.visuals.widgets.hovered.rounding = egui::Rounding::same(6.0);
+    style.visuals.widgets.active.rounding = egui::Rounding::same(6.0);
+    style.visuals.widgets.open.rounding = egui::Rounding::same(6.0);
+    style.visuals.widgets.noninteractive.rounding = egui::Rounding::same(6.0);
+
+    style
+}
+
+impl AtramentumApp {
     /// Build a frame for the sidebar with a clear right border
     fn sidebar_frame(&self) -> egui::Frame {
         let theme = self.theme_manager.active_theme();
@@ -2236,6 +2277,51 @@ impl eframe::App for AtramentumApp {
 mod tests {
     use super::*;
     use nr_theme::ThemeManager;
+
+    /// WCAG contrast ratio between two opaque colors.
+    fn contrast(a: egui::Color32, b: egui::Color32) -> f32 {
+        fn lum(c: egui::Color32) -> f32 {
+            let ch = |v: u8| {
+                let v = v as f32 / 255.0;
+                if v <= 0.03928 {
+                    v / 12.92
+                } else {
+                    ((v + 0.055) / 1.055).powf(2.4)
+                }
+            };
+            0.2126 * ch(c.r()) + 0.7152 * ch(c.g()) + 0.0722 * ch(c.b())
+        }
+        let (x, y) = (lum(a), lum(b));
+        (x.max(y) + 0.05) / (x.min(y) + 0.05)
+    }
+
+    #[test]
+    fn every_theme_has_readable_label_text() {
+        // Start from egui's light default, as when Windows is in light mode
+        // (the case where dark themes used to keep black strong labels).
+        let base = egui::Style::default();
+        let manager = ThemeManager::new();
+        let names = manager.list_themes();
+        assert!(names.len() >= 18, "expected all built-in themes");
+        for name in names {
+            let theme = manager.get_theme(name).unwrap();
+            let style = themed_style(&base, theme);
+            let v = &style.visuals;
+            let bg = v.window_fill;
+            assert_eq!(v.dark_mode, theme.is_dark, "{}", theme.name);
+            for (what, color) in [
+                ("text", v.text_color()),
+                ("strong text", v.strong_text_color()),
+                ("label stroke", v.widgets.noninteractive.fg_stroke.color),
+            ] {
+                let c = contrast(color, bg);
+                assert!(c >= 4.5, "{}: {what} contrast {c:.2} < 4.5", theme.name);
+            }
+            // Glyphs (checkmarks, arrows) sit on the button fill.
+            let glyph = contrast(v.widgets.inactive.fg_stroke.color, v.widgets.inactive.bg_fill);
+            assert!(glyph >= 3.0, "{}: glyph contrast {glyph:.2}", theme.name);
+        }
+    }
 
     #[test]
     fn write_file_atomic_writes_and_cleans_up() {

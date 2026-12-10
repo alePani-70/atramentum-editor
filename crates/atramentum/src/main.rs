@@ -112,6 +112,9 @@ fn main() -> eframe::Result<()> {
 
     let options = NativeOptions {
         viewport,
+        // The app theme decides light vs dark (see apply_theme_style); don't
+        // let a Windows light/dark switch replace the visuals mid-session.
+        follow_system_theme: false,
         ..Default::default()
     };
 
