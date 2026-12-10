@@ -1,7 +1,16 @@
 # Atramentum
 
-A fast, native text editor for Windows built with Rust.  No installation required — just run
-the executable.  The only runtime dependency is the Visual C++ Redistributable.
+A fast, native text editor for Windows, built with Rust. There's nothing to install: just run
+the executable. The only runtime dependency is the Visual C++ Redistributable.
+
+*Atramentum* is Latin for **ink**: the black writing ink of Roman scribes, later made from
+iron salts as iron-gall ink. The icon's motto, *scripta manent* ("written words remain"),
+comes from the same tradition.
+
+> **Formerly NotepadRust.** Version 0.4.0 renamed the editor. The executable is now
+> `atramentum.exe` and settings live in `%APPDATA%\Atramentum\`. On its first launch,
+> Atramentum copies your old settings, session, keybindings and custom themes over from
+> `%APPDATA%\NotepadRust\` automatically. The old folder is left untouched.
 
 ## Running
 
@@ -11,26 +20,48 @@ Double-click `atramentum.exe`, or launch it from the command line:
 atramentum.exe [file ...]
 ```
 
-Multiple files can be passed; each opens in its own tab.  You can also drag files onto the
+Multiple files can be passed; each opens in its own tab. You can also drag files onto the
 editor window, or right-click any file in Windows Explorer and choose **Open with →
 Atramentum**.
+
+When Atramentum is already running, files opened from Explorer or the command line are
+added as tabs to that window rather than opening a new one (configurable; see the Manual).
+
+## Updates
+
+Atramentum checks GitHub for new releases by itself, at most once a day, a few seconds after
+it starts. You can also check at any time with **Help → Check for Updates…**. When a newer
+version is available, it shows the release notes and lets you **Update now**, ask again
+**Later**, or **Skip this version**. Updates are downloaded and verified in the background,
+and installed when you click **Restart now**. Your open files are reopened afterwards.
+
+See **Manual.md → Updates** for details, including how to turn off automatic checks.
+
+> Updating from 0.3.0 or earlier (NotepadRust)? Those versions have no updater. Download the
+> latest release once from
+> <https://github.com/alePani-70/atramentum-editor/releases/latest>. From then on, updates
+> install from inside the editor.
 
 ## System requirements
 
 - Windows 10 or later (64-bit)
-- The Visual C++ Redistributable is required (the app warns on startup if it's missing)
+- The Visual C++ Redistributable (the app warns on startup if it's missing)
+- An internet connection only for checking and downloading updates
 
 ## Feature highlights
 
 - **Multi-document tabs** with unsaved-change indicators
 - **Syntax highlighting** for Rust, Python, JavaScript/TypeScript, Go, Java, C/C++, C#, PHP,
-  CSS, TOML, JSON, YAML, XML, HTML, SQL, and Markdown
-- **Find and replace** with optional regex support
-- **Format document** — pretty-print JSON, XML, and HTML with one keystroke (`Alt+Shift+F`)
-- **Multiple colour themes** — choose from 13 built-in themes or add your own
-- **File explorer sidebar** and cross-file search
-- **Multiple encoding support** — UTF-8, UTF-16, Windows-1252, and more
-- **Session restore** — reopens the files you had open last time
+  CSS, TOML, JSON, YAML, XML, HTML, SQL, Markdown, StringTemplate and GeneXus
+- **Find and replace** with optional regex support, plus background **Find in Files**
+- **Format document**: pretty-print JSON, XML, HTML and more with one keystroke (`Alt+Shift+F`)
+- **Markdown preview**
+- **18 built-in colour themes**, or add your own
+- **File explorer sidebar**
+- **Multiple encoding support**: UTF-8, UTF-16, Windows-1252 and more
+- **Session restore**: reopens the files you had open last time
+- **Single window**: files opened from Explorer join the running window
+- **In-app updates** from GitHub, verified with a SHA-256 checksum
 
 ## Settings location
 
@@ -46,6 +77,6 @@ You can open this folder directly from **Settings → Open Settings Folder** ins
 
 | File | Contents |
 |---|---|
-| `Manual.md` | Full feature guide and keyboard shortcut reference |
+| `Manual.md` | Full feature guide (including updates) and keyboard shortcut reference |
 | `Formatter.md` | How document formatting works and which languages are supported |
 | `Themes.md` | How to create and install custom colour themes |

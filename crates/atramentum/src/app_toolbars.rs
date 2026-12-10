@@ -691,7 +691,9 @@ impl AtramentumApp {
                             "Open files in the existing window",
                         )
                         .on_hover_text(
-                            "When a file is opened from Explorer or the command line                              while Atramentum is running, add it as a tab there                              instead of starting a new window.",
+                            "When a file is opened from Explorer or the command line \
+                             while Atramentum is running, add it as a tab there \
+                             instead of starting a new window.",
                         );
                     });
 

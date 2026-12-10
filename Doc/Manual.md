@@ -3,6 +3,10 @@
 Atramentum is a fast, native text editor built with Rust.  This manual covers
 every feature available in the current release.
 
+*Atramentum* is Latin for **ink**.  Until version 0.4.0 the editor was called
+**NotepadRust**; see [Renamed from NotepadRust](#renamed-from-notepadrust) if
+you are upgrading.
+
 ---
 
 ## Table of Contents
@@ -18,7 +22,8 @@ every feature available in the current release.
 9. [Language and encoding](#9-language-and-encoding)
 10. [Sidebar and file explorer](#10-sidebar-and-file-explorer)
 11. [Settings and themes](#11-settings-and-themes)
-12. [Complete keyboard shortcut reference](#12-complete-keyboard-shortcut-reference)
+12. [Updates](#12-updates)
+13. [Complete keyboard shortcut reference](#13-complete-keyboard-shortcut-reference)
 
 ---
 
@@ -36,6 +41,16 @@ every feature available in the current release.
 Multiple file paths can be passed on the command line; each opens in its own tab.
 Use `--` before a path that starts with a dash, `--help` for usage, and
 `--version` to print the version.
+
+### Single window
+
+When Atramentum is already running, opening a file from Windows Explorer or the
+command line adds it as a tab to the existing window and brings that window to
+the front, instead of starting a second copy.  Selecting several files in
+Explorer and opening them together also ends up in one window.
+
+To get a separate window per launch instead, turn off **Open files in the
+existing window** in **Settings → Preferences**.
 
 ### Saving files
 
@@ -366,6 +381,7 @@ Open the preferences dialog with **Settings → Preferences**.
 | Line numbers | Show / hide the line number gutter |
 | Highlight current line | Tint the line the cursor is on |
 | Theme | Active colour theme |
+| Open files in the existing window | Files opened from Explorer or the command line join the running window (see [Single window](#single-window)) |
 
 Settings are saved automatically and restored the next time the editor launches.
 
@@ -376,7 +392,105 @@ are stored.  You can edit theme files and configuration TOML files directly.
 
 ---
 
-## 12. Complete keyboard shortcut reference
+## 12. Updates
+
+Atramentum can update itself from its GitHub releases page
+(<https://github.com/alePani-70/atramentum-editor/releases>).
+
+### Checking for updates
+
+- **Automatically:** about 5 seconds after start-up, at most once every 24
+  hours.  If nothing new is available, or the check fails (for example, you're
+  offline), nothing is shown.
+- **Manually:** **Help → Check for Updates…** checks immediately.  A
+  notification tells you either that you're on the latest version or that the
+  check failed (the status bar shows the reason).
+
+Only stable releases newer than the version you're running are offered.  The
+running version is shown in **Help → About Atramentum**, and by
+`atramentum.exe --version`.
+
+### The update dialog
+
+When a newer version is found, the **Software Update** dialog shows the new
+version number and its release notes, with these choices:
+
+| Button | What it does |
+|---|---|
+| **Update now** | Downloads the update in the background (see below) |
+| **Later** | Closes the dialog. **Help → Check for Updates…** reopens it |
+| **Skip this version** | Automatic checks won't offer this version again; a newer one will still be offered. A manual check always shows the latest version, even a skipped one |
+| **View on GitHub** | Opens the release page in your browser |
+
+### Downloading and installing
+
+1. **Update now** downloads the release package while you keep working.  A
+   progress bar shows the download; **Cancel** stops it and **Hide** closes the
+   dialog without stopping it.
+2. The download is verified against the SHA-256 checksum published with the
+   release.  If the size or checksum doesn't match, nothing is installed and
+   the dialog shows the error, with **Retry** and **Open download page**.
+3. When it's ready, click **Restart now**.  Atramentum closes the usual way: you
+   are asked to save any unsaved changes (choosing **Cancel** there cancels the
+   restart too), and your session is saved.
+4. The new version replaces `atramentum.exe` in the same folder and starts
+   automatically.  It reopens your files and shows a notification such as
+   *Updated to 0.4.1 (from 0.4.0)*.
+
+Clicking **Later** instead of **Restart now** keeps the downloaded update for
+the rest of the session: reopen the dialog with **Help → Check for Updates…**
+and click **Restart now** when convenient.  If you quit Atramentum without
+restarting from the dialog, the update isn't installed; it's offered (and
+downloaded) again next time.
+
+During the swap the previous executable is kept as `atramentum.exe.old` and
+removed automatically.  If replacing the executable fails, the old version is
+restored and restarted, so you're never left without a working editor.  You
+can then try again later.
+
+### When an update can't be installed automatically
+
+If Atramentum can't write to its own folder, for example because it's installed
+under `C:\Program Files` without administrator rights, or a release has no
+checksum file, the dialog offers **Open download page** instead.  Download the
+zip and replace `atramentum.exe` (and the `Doc` folder) by hand.
+
+### Turning off automatic checks
+
+Automatic checks are controlled by the `[update]` section of
+`settings.toml` (**Settings → Open Settings Folder**).  Close Atramentum before
+editing the file:
+
+```toml
+[update]
+auto_check = false        # don't check at start-up (Help menu still works)
+skipped_version = "0.5.0" # set by "Skip this version"; delete the line to undo
+last_check_unix = 0       # time of the last successful check, managed by the app
+```
+
+### Privacy
+
+An update check is a single anonymous request to the GitHub API for the
+latest release.  No personal data, file names or usage information is sent.
+
+### Renamed from NotepadRust
+
+Version 0.4.0 renamed the editor from NotepadRust to Atramentum:
+
+| | Before | Now |
+|---|---|---|
+| Executable | `notepad-rust.exe` | `atramentum.exe` |
+| Settings folder | `%APPDATA%\NotepadRust\` | `%APPDATA%\Atramentum\` |
+| Release package | `notepad-rust-windows.zip` | `atramentum-windows.zip` |
+
+On its first start, Atramentum copies your settings, session, keybindings and
+custom themes from the old folder.  The old folder isn't changed or deleted, so
+you can remove it yourself once you're happy.  Versions before 0.4.0 have no
+updater: download the latest release manually once.
+
+---
+
+## 13. Complete keyboard shortcut reference
 
 ### File
 
