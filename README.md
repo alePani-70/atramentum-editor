@@ -16,7 +16,7 @@ under `%APPDATA%`.
 - **Find and replace** with optional regex support
 - **Format document** — pretty-print JSON (key order preserved), XML, and
   HTML (`Alt+Shift+F`)
-- **Multiple colour themes** — built-in themes plus support for custom
+- **Multiple colour themes** — 18 built-in themes plus support for custom
   user-defined themes
 - **File explorer sidebar** and cross-file search
 - **Multiple encoding support** — UTF-8, UTF-16, Windows-1252, and more
@@ -24,6 +24,68 @@ under `%APPDATA%`.
   window size, position, and maximized state
 - **Command line** — `atramentum [FILE]...` opens files; `--help` /
   `--version` supported; `--` forces remaining args to be treated as paths
+- **Single window** — files opened from Explorer or the command line join
+  the running window as tabs (can be turned off in Preferences)
+- **In-app updates** — checks GitHub for new releases and installs them in
+  place (see below)
+
+*Atramentum* is Latin for ink. Until v0.4.0 the editor was called
+**NotepadRust**. On first run, settings are migrated automatically from
+`%APPDATA%\NotepadRust\` to `%APPDATA%\Atramentum\`.
+
+## Download
+
+Get `atramentum-windows.zip` from the
+[latest release](https://github.com/alePani-70/atramentum-editor/releases/latest),
+unzip it anywhere, and run `atramentum.exe`. There's no installer.
+
+## In-app updates
+
+Atramentum keeps itself up to date from this repository's
+[GitHub Releases](https://github.com/alePani-70/atramentum-editor/releases):
+
+- **Checks** run automatically about 5 seconds after start-up, at most once
+  a day, and on demand with **Help → Check for Updates…**. Automatic checks
+  stay silent unless a newer version exists.
+- **The update dialog** shows the release notes and offers **Update now**,
+  **Later**, **Skip this version** or **View on GitHub**.
+- **Downloads** run in the background with a progress bar and Cancel. The
+  zip is verified against the release's SHA-256 checksum before anything is
+  installed.
+- **Restart now** goes through the normal close flow (save prompts, session
+  save). The new `atramentum.exe` then replaces the old one in place and
+  starts with your files reopened. If the swap fails, the previous version
+  is restored.
+- **Fallback:** if the program folder isn't writable (e.g. under
+  `Program Files`), it offers the download page instead.
+- **Opting out:** set `auto_check = false` under `[update]` in
+  `%APPDATA%\Atramentum\settings.toml`. The Help menu check still works.
+- **Privacy:** a check is one anonymous request to the GitHub API. No
+  personal data is sent.
+
+Versions before 0.4.0 (NotepadRust) have no updater, so download the latest
+release manually once. See [`Doc/Manual.md` → Updates](Doc/Manual.md#12-updates)
+for the full user guide.
+
+### Publishing a release
+
+The updater reads `releases/latest` anonymously and only offers stable
+releases whose tag (`vX.Y.Z`) is newer than the running version. So the repo
+must stay public, and every release needs **both** assets produced by
+`package.bat`:
+
+```cmd
+REM bump [workspace.package] version in Cargo.toml first
+cargo test --workspace
+cargo build --release
+package.bat                  REM -> atramentum-windows.zip + .zip.sha256
+git tag -a vX.Y.Z -m "Atramentum X.Y.Z" && git push origin master vX.Y.Z
+gh release create vX.Y.Z atramentum-windows.zip atramentum-windows.zip.sha256 --latest
+```
+
+A release without the `.sha256` file is still announced, but users are sent
+to the download page instead of getting an in-app install. Design details
+are in [`UPDATE_SPEC.md`](UPDATE_SPEC.md).
 
 ## Building from source
 
@@ -39,7 +101,9 @@ cargo run --release          # launch the editor
 cargo test --workspace       # run all tests
 ```
 
-Package a distributable zip (`atramentum-windows.zip`) from a release build:
+Package a distributable zip (`atramentum-windows.zip`, plus its
+`.sha256` checksum for the updater) from a release build. From PowerShell,
+run it as `cmd /c "$PWD\package.bat"`:
 
 ```cmd
 cargo build --release
@@ -54,7 +118,7 @@ the UI:
 
 | Crate | Role |
 |---|---|
-| `atramentum` | Main binary — egui app shell, toolbars, menus, editor view |
+| `atramentum` | Main binary — egui app shell, toolbars, menus, editor view, single-instance mode, in-app updater (`updater.rs`, `update_dialog.rs`) |
 | `nr-core` | Document engine: rope buffer, cursor/multi-selection, undo/redo, encoding, line endings |
 | `nr-theme` | Theme manager: built-in TOML themes, runtime switching |
 | `nr-config` | Settings, keybindings, session persistence (`%APPDATA%\Atramentum\`) |
@@ -69,6 +133,7 @@ Toolbar icons (`icons/`) are embedded into the binary at compile time via
 | File | Contents |
 |---|---|
 | [`SPEC.md`](SPEC.md) | Architecture and API spec (design, crate APIs, data flow, conventions) |
+| [`UPDATE_SPEC.md`](UPDATE_SPEC.md) | Design of the in-app updater and the release contract it relies on |
 | [`Doc/Manual.md`](Doc/Manual.md) | Full feature guide and keyboard shortcut reference |
 | [`Doc/Formatter.md`](Doc/Formatter.md) | How document formatting works and which languages are supported |
 | [`Doc/Themes.md`](Doc/Themes.md) | How to create and install custom colour themes |
