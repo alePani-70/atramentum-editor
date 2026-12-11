@@ -389,7 +389,7 @@ impl AtramentumApp {
         egui::Window::new("Find in Files")
             .collapsible(false)
             .resizable(false)
-            .fixed_size([460.0, 300.0])
+            .fixed_size([460.0, 370.0])
             .show(ctx, |ui| {
                 ui.vertical(|ui| {
                     ui.add_space(8.0);
@@ -407,6 +407,9 @@ impl AtramentumApp {
                         .inner_margin(egui::Margin::same(2.0))
                         .show(ui, |ui| ui.add(query_edit))
                         .inner;
+                    if std::mem::take(&mut self.find_in_files_focus_query) {
+                        query_response.request_focus();
+                    }
 
                     ui.add_space(8.0);
 
@@ -443,7 +446,19 @@ impl AtramentumApp {
 
                     ui.add_space(4.0);
 
+                    ui.horizontal(|ui| {
+                        ui.checkbox(&mut self.find_case_sensitive, "Match case");
+                        ui.checkbox(&mut self.search_use_regex, "Regular expression")
+                            .on_hover_text(
+                                "Rust regex syntax. ^ and $ match at the start and end \
+                                 of each line.",
+                            );
+                    });
                     ui.checkbox(&mut self.search_recursive, "Search subfolders");
+                    ui.checkbox(
+                        &mut self.search_skip_ignored,
+                        "Skip hidden files and files excluded by .gitignore",
+                    );
 
                     ui.add_space(4.0);
 
@@ -463,11 +478,25 @@ impl AtramentumApp {
                         .show(ui, |ui| ui.add(ext_edit))
                         .inner;
 
+                    if let Some(err) = &self.find_in_files_error {
+                        ui.add_space(6.0);
+                        ui.label(
+                            egui::RichText::new(err)
+                                .size(font_size)
+                                .color(egui::Color32::from_rgb(0xE0, 0x50, 0x50)),
+                        );
+                    }
+
                     ui.add_space(12.0);
 
-                    // Trigger search on Enter in query field
+                    // Trigger search on Enter in the query field. egui's
+                    // singleline TextEdit gives up focus when Enter is
+                    // pressed, so has_focus() is already false in that
+                    // frame: lost_focus() is what catches it (same as the
+                    // Find bar).
                     let enter_pressed = ui.input(|i| i.key_pressed(egui::Key::Enter));
-                    if query_response.has_focus() && enter_pressed {
+                    if (query_response.has_focus() || query_response.lost_focus()) && enter_pressed
+                    {
                         should_search = true;
                     }
 
@@ -499,10 +528,20 @@ impl AtramentumApp {
             });
 
         if should_search {
-            self.search_in_folder();
-            self.sidebar_panel = crate::app::SidebarPanel::SearchResults;
-            self.sidebar_visible = true;
-            should_close = true;
+            match self.search_in_folder() {
+                Ok(()) => {
+                    self.find_in_files_error = None;
+                    self.sidebar_panel = crate::app::SidebarPanel::SearchResults;
+                    self.sidebar_visible = true;
+                    should_close = true;
+                }
+                // Keep the dialog open so the query can be corrected.
+                Err(e) => {
+                    self.set_status(&e);
+                    self.find_in_files_error = Some(e);
+                    self.find_in_files_focus_query = true;
+                }
+            }
         }
 
         if should_close {

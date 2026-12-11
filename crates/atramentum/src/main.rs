@@ -9,6 +9,7 @@ mod app;
 mod app_actions;
 mod app_toolbars;
 mod editor_view;
+mod folder_search;
 mod icons;
 mod markdown_preview;
 mod menu_bar;

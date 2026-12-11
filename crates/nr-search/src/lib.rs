@@ -378,12 +378,12 @@ impl SearchEngine {
         } else {
             pattern.to_string()
         };
-        let re = if case_sensitive {
-            Regex::new(&body)
-        } else {
-            Regex::new(&format!("(?i){}", body))
-        }
-        .map_err(|e| SearchError::InvalidRegex(e.to_string()))?;
+        // `m`: ^ and $ match at every line start/end (grep semantics), not
+        // only at the ends of the text. `R`: a line ends at \n or \r\n, so
+        // `foo$` also matches in CRLF files.
+        let flags = if case_sensitive { "(?mR)" } else { "(?mRi)" };
+        let re = Regex::new(&format!("{}{}", flags, body))
+            .map_err(|e| SearchError::InvalidRegex(e.to_string()))?;
         REGEX_CACHE.with(|cache| {
             let mut cache = cache.borrow_mut();
             if cache.len() >= REGEX_CACHE_MAX {
@@ -744,5 +744,33 @@ mod tests {
         };
         assert_eq!(SearchEngine::find_all("aaa", "aa", opts).unwrap().len(), 1);
         assert_eq!(SearchEngine::find_all("aaa", "aa", ci()).unwrap().len(), 1);
+    }
+}
+
+#[cfg(test)]
+mod regex_line_anchor_tests {
+    use super::*;
+
+    fn regex_opts() -> SearchOptions {
+        SearchOptions {
+            use_regex: true,
+            case_sensitive: true,
+            ..Default::default()
+        }
+    }
+
+    #[test]
+    fn caret_and_dollar_match_at_every_line_including_crlf() {
+        let text = "fn a()\r\nlet x\r\nfn b()\r\n";
+        let starts = SearchEngine::find_all(text, "^fn", regex_opts()).unwrap();
+        assert_eq!(
+            starts.iter().map(|m| m.line).collect::<Vec<_>>(),
+            vec![1, 3]
+        );
+        let ends = SearchEngine::find_all(text, r"\)$", regex_opts()).unwrap();
+        assert_eq!(ends.iter().map(|m| m.line).collect::<Vec<_>>(), vec![1, 3]);
+        // A match never swallows the \r of a CRLF line ending.
+        let whole = SearchEngine::find_all(text, "^let.*$", regex_opts()).unwrap();
+        assert_eq!(whole[0].matched_text, "let x");
     }
 }

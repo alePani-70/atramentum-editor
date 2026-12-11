@@ -54,8 +54,11 @@ arboard = "3.3"
 # File dialog
 rfd = "0.12"
 
-# Walk directory for project search
+# Walk directory for the folder tree filter
 walkdir = "2.4"
+
+# Find in Files: ripgrep's parallel directory walker with .gitignore support
+ignore = "0.4"
 
 # winapi features required by eframe and runtime check
 winapi = { version = "0.3", features = ["winuser", "windef", "libloaderapi", "synchapi", "handleapi", "winbase", "winnt"] }

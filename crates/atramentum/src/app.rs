@@ -31,136 +31,13 @@ pub struct TreeEntry {
     pub is_dir: bool,
 }
 
-/// Maximum matches collected by find-in-files. The walk runs on a background
-/// thread, but the cap keeps the sidebar list (and the channel traffic)
-/// bounded on huge projects.
-const MAX_SEARCH_RESULTS: usize = 1000;
-
 /// File types searched by find-in-files when the extensions field is left at
 /// its default: the supported source files plus common plain-text files.
 /// Users can add more types (e.g. `ini,gxp`) in the Find in Files dialog.
 pub const DEFAULT_SEARCH_EXTENSIONS: &str = "rs,c,cc,cpp,cxx,h,hpp,java,cs,py,js,ts,jsx,tsx,json,yaml,yml,xml,toml,html,htm,css,md,go,php,rb,ari,spc,sp0,stg,gxp,txt,log,csv";
 
-/// A search result in find-in-files
-#[derive(Debug, Clone)]
-pub struct SearchResultItem {
-    pub file_path: PathBuf,
-    pub file_name: String,
-    pub line: usize,
-    pub column: usize,
-    pub line_content: String,
-}
-
-/// Message sent from the background find-in-files worker to the UI thread.
-enum SearchWorkerMsg {
-    /// A single match, streamed while the directory walk progresses.
-    Result(SearchResultItem),
-    /// The walk finished (or was cancelled); `capped` is true if the result
-    /// limit was hit.
-    Done { capped: bool },
-}
-
-/// Background find-in-files walk (runs on a worker thread): streams each
-/// match over `tx` as the walk progresses and honours the `cancel` flag —
-/// set when a new search starts, the folder changes, or the receiver is
-/// dropped (app exit). Caps the total matches at MAX_SEARCH_RESULTS.
-#[allow(clippy::too_many_arguments)]
-fn run_folder_search(
-    root: PathBuf,
-    pattern: String,
-    extensions: Vec<String>,
-    match_any: bool,
-    options: nr_search::SearchOptions,
-    recursive: bool,
-    cancel: Arc<AtomicBool>,
-    tx: mpsc::Sender<SearchWorkerMsg>,
-) {
-    let mut count = 0usize;
-    let mut capped = false;
-    // Depth 1 = only the files directly inside the chosen directory.
-    let walker = walkdir::WalkDir::new(&root).max_depth(if recursive { usize::MAX } else { 1 });
-
-    'walk: for entry in walker {
-        if cancel.load(Ordering::Relaxed) {
-            break;
-        }
-        let entry = match entry {
-            Ok(e) => e,
-            Err(_) => continue,
-        };
-        if !entry.file_type().is_file() {
-            continue;
-        }
-
-        let path = entry.path();
-        let ext_match = match_any
-            || path
-                .extension()
-                .and_then(|e| e.to_str())
-                .map(|ext| extensions.contains(&ext.to_lowercase()))
-                .unwrap_or(false);
-        if !ext_match {
-            continue;
-        }
-
-        // Skip large files (>1 MB)
-        if let Ok(meta) = entry.metadata() {
-            if meta.len() > 1_000_000 {
-                continue;
-            }
-        }
-
-        let Ok(content) = std::fs::read_to_string(path) else {
-            continue;
-        };
-        // Skip likely binary files
-        if content.contains('\0') {
-            continue;
-        }
-
-        let file_name = path
-            .file_name()
-            .and_then(|n| n.to_str())
-            .unwrap_or("")
-            .to_string();
-
-        let Ok(matches) = nr_search::SearchEngine::find_all(&content, &pattern, options) else {
-            continue;
-        };
-        for m in matches {
-            if cancel.load(Ordering::Relaxed) {
-                break 'walk;
-            }
-            let line_start = content[..m.start].rfind('\n').map(|i| i + 1).unwrap_or(0);
-            let line_end = content[m.end..]
-                .find('\n')
-                .map(|i| m.end + i)
-                .unwrap_or(content.len());
-            let line_content = content[line_start..line_end].trim().to_string();
-
-            // A failed send means the receiver is gone (cancel / app exit).
-            if tx
-                .send(SearchWorkerMsg::Result(SearchResultItem {
-                    file_path: path.to_path_buf(),
-                    file_name: file_name.clone(),
-                    line: m.line,
-                    column: m.column,
-                    line_content,
-                }))
-                .is_err()
-            {
-                break 'walk;
-            }
-            count += 1;
-            if count >= MAX_SEARCH_RESULTS {
-                capped = true;
-                break 'walk;
-            }
-        }
-    }
-
-    let _ = tx.send(SearchWorkerMsg::Done { capped });
-}
+pub use crate::folder_search::SearchResultItem;
+use crate::folder_search::SearchWorkerMsg;
 
 /// Write bytes to a file atomically: write to a temporary sibling file first,
 /// then rename over the target so a crash mid-write can't corrupt the file.
@@ -289,6 +166,15 @@ pub struct AtramentumApp {
     pub search_dir: String,
     /// Search subfolders (child directories) in find-in-files
     pub search_recursive: bool,
+    /// Find in Files skips what .gitignore/.ignore exclude, plus hidden
+    /// files and folders (ripgrep's default)
+    pub search_skip_ignored: bool,
+    /// Set when the Find in Files dialog opens, so its query field takes focus
+    pub find_in_files_focus_query: bool,
+    /// Find in Files treats the query as a regular expression
+    pub search_use_regex: bool,
+    /// Why the last Find in Files request could not start (shown in the dialog)
+    pub find_in_files_error: Option<String>,
     /// Find-in-files search results
     pub search_results: Vec<SearchResultItem>,
     /// Channel receiving messages from the background find-in-files worker
@@ -478,6 +364,10 @@ impl AtramentumApp {
             search_extensions: DEFAULT_SEARCH_EXTENSIONS.to_string(),
             search_dir: String::new(),
             search_recursive: true,
+            search_skip_ignored: true,
+            find_in_files_focus_query: false,
+            search_use_regex: false,
+            find_in_files_error: None,
             search_results: Vec::new(),
             search_rx: None,
             search_cancel: None,
@@ -611,8 +501,12 @@ impl AtramentumApp {
         app.sidebar_visible = app.config.session.sidebar_visible;
 
         // Restore search extensions
+        // (a list saved before new default types were added is upgraded).
         if !app.config.session.search_extensions.is_empty() {
-            app.search_extensions = app.config.session.search_extensions.clone();
+            app.search_extensions = crate::folder_search::upgrade_saved_extensions(
+                &app.config.session.search_extensions,
+                DEFAULT_SEARCH_EXTENSIONS,
+            );
         }
 
         app
@@ -844,10 +738,10 @@ impl AtramentumApp {
 
     /// Start a find-in-files search: validates the inputs, then spawns a
     /// background worker that streams matches into `search_results`.
-    pub fn search_in_folder(&mut self) {
+    /// Returns why the search could not start, if it could not.
+    pub fn search_in_folder(&mut self) -> Result<(), String> {
         if self.find_query.is_empty() {
-            self.set_status("Enter a search query");
-            return;
+            return Err("Enter a search query".to_string());
         }
         // Search directory: the one chosen in the dialog, falling back to the
         // opened workspace folder.
@@ -856,12 +750,10 @@ impl AtramentumApp {
         } else if let Some(ref folder) = self.opened_folder {
             folder.clone()
         } else {
-            self.set_status("No folder opened");
-            return;
+            return Err("No folder opened".to_string());
         };
         if !root.is_dir() {
-            self.set_status(&format!("Folder not found: {}", root.display()));
-            return;
+            return Err(format!("Folder not found: {}", root.display()));
         }
 
         let pattern = self.find_query.clone();
@@ -881,8 +773,14 @@ impl AtramentumApp {
 
         let options = nr_search::SearchOptions {
             case_sensitive: self.find_case_sensitive,
+            use_regex: self.search_use_regex,
             ..Default::default()
         };
+        // Reject an invalid regex up front: otherwise every file would fail
+        // to match and the search would just report nothing.
+        if let Err(e) = nr_search::SearchEngine::find_all("", &pattern, options) {
+            return Err(e.to_string());
+        }
         // "*" matches all files regardless of extension.
         let match_any = extensions.iter().any(|e| e == "*");
 
@@ -890,20 +788,27 @@ impl AtramentumApp {
         self.cancel_search();
         self.search_results.clear();
 
-        // Run the directory walk on a background worker thread; matches
-        // stream in over the channel (see poll_search_worker) so the UI
-        // never blocks on a large project.
+        // Run the directory walk on a background worker thread (which fans
+        // out to a thread pool); matches stream in over the channel (see
+        // poll_search_worker) so the UI never blocks on a large project.
+        let params = crate::folder_search::FolderSearchParams {
+            root,
+            pattern,
+            extensions,
+            match_any,
+            options,
+            recursive: self.search_recursive,
+            skip_ignored: self.search_skip_ignored,
+        };
         let (tx, rx) = mpsc::channel();
         let cancel = Arc::new(AtomicBool::new(false));
-        let recursive = self.search_recursive;
         self.search_rx = Some(rx);
         self.search_cancel = Some(cancel.clone());
         std::thread::spawn(move || {
-            run_folder_search(
-                root, pattern, extensions, match_any, options, recursive, cancel, tx,
-            );
+            crate::folder_search::run_folder_search(params, cancel, tx);
         });
         self.set_status("Searching...");
+        Ok(())
     }
 
     /// Whether a background find-in-files search is currently running
@@ -930,14 +835,15 @@ impl AtramentumApp {
             return;
         };
         let mut done = false;
-        let mut capped = false;
+        let mut summary = None;
         // Bound the per-frame work so a flood of matches can't spike frame
-        // time; the rest arrive on subsequent frames.
+        // time; the rest arrive on subsequent frames. Each message holds
+        // one file's matches.
         for _ in 0..200 {
             match rx.try_recv() {
-                Ok(SearchWorkerMsg::Result(item)) => self.search_results.push(item),
-                Ok(SearchWorkerMsg::Done { capped: c }) => {
-                    capped = c;
+                Ok(SearchWorkerMsg::Results(items)) => self.search_results.extend(items),
+                Ok(SearchWorkerMsg::Done(s)) => {
+                    summary = Some(s);
                     done = true;
                     break;
                 }
@@ -952,17 +858,17 @@ impl AtramentumApp {
         if done {
             self.search_rx = None;
             self.search_cancel = None;
+            // Files finish in any order on the worker threads: sort once at
+            // the end so the list is grouped by file and stable.
+            crate::folder_search::sort_results(&mut self.search_results);
             let count = self.search_results.len();
-            self.set_status(&format!(
-                "Found {} match{}{}",
-                count,
-                if count == 1 { "" } else { "es" },
-                if capped {
-                    format!(" (capped at {})", MAX_SEARCH_RESULTS)
-                } else {
-                    String::new()
-                }
-            ));
+            match summary {
+                Some(s) => self.set_status(&crate::folder_search::summary_text(&s, count)),
+                None => self.set_status(&format!(
+                    "Search stopped unexpectedly after {} matches",
+                    count
+                )),
+            }
         } else {
             self.search_rx = Some(rx);
             self.status_message = format!("Searching... {} matches", self.search_results.len());
@@ -2395,88 +2301,6 @@ mod tests {
         // Active tab is untitled (not restorable) or missing: fall back to 0.
         assert_eq!(session_active_index(tabs.clone(), Some(DocumentId(1))), 0);
         assert_eq!(session_active_index(tabs, None), 0);
-    }
-
-    #[test]
-    fn folder_search_streams_results_and_respects_recursion() {
-        let dir =
-            std::env::temp_dir().join(format!("atramentum-search-test-{}", std::process::id()));
-        std::fs::create_dir_all(dir.join("sub")).unwrap();
-        std::fs::write(dir.join("a.txt"), "hello world\n").unwrap();
-        std::fs::write(dir.join("sub").join("b.txt"), "say hello again\n").unwrap();
-        // Extension filter: .log files are never searched here.
-        std::fs::write(dir.join("skip.log"), "hello from a log\n").unwrap();
-
-        let run = |recursive: bool| {
-            let (tx, rx) = mpsc::channel();
-            let cancel = Arc::new(AtomicBool::new(false));
-            run_folder_search(
-                dir.clone(),
-                "hello".to_string(),
-                vec!["txt".to_string()],
-                false,
-                nr_search::SearchOptions::default(),
-                recursive,
-                cancel,
-                tx,
-            );
-            let mut results = Vec::new();
-            let mut capped = None;
-            for msg in rx {
-                match msg {
-                    SearchWorkerMsg::Result(item) => results.push(item),
-                    SearchWorkerMsg::Done { capped: c } => capped = Some(c),
-                }
-            }
-            (results, capped)
-        };
-
-        // Recursive: both .txt files match, the .log file does not.
-        let (results, capped) = run(true);
-        assert_eq!(results.len(), 2);
-        assert_eq!(capped, Some(false));
-        assert!(results.iter().any(|r| r.file_name == "a.txt"));
-        assert!(results.iter().any(|r| r.file_name == "b.txt"));
-
-        // Non-recursive: only the file directly inside the root.
-        let (results, capped) = run(false);
-        assert_eq!(results.len(), 1);
-        assert_eq!(capped, Some(false));
-        assert_eq!(results[0].file_name, "a.txt");
-        assert_eq!(results[0].line, 1);
-
-        let _ = std::fs::remove_dir_all(&dir);
-    }
-
-    #[test]
-    fn folder_search_stops_when_cancelled() {
-        let dir = std::env::temp_dir().join(format!(
-            "atramentum-search-cancel-test-{}",
-            std::process::id()
-        ));
-        std::fs::create_dir_all(&dir).unwrap();
-        for i in 0..50 {
-            std::fs::write(dir.join(format!("f{i:02}.txt")), "needle here\n").unwrap();
-        }
-
-        let (tx, rx) = mpsc::channel();
-        let cancel = Arc::new(AtomicBool::new(true)); // already cancelled
-        run_folder_search(
-            dir.clone(),
-            "needle".to_string(),
-            vec!["txt".to_string()],
-            false,
-            nr_search::SearchOptions::default(),
-            true,
-            cancel,
-            tx,
-        );
-        let msgs: Vec<_> = rx.into_iter().collect();
-        // The walk bails out before matching anything; only Done arrives.
-        assert_eq!(msgs.len(), 1);
-        assert!(matches!(msgs[0], SearchWorkerMsg::Done { .. }));
-
-        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

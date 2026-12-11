@@ -980,12 +980,18 @@ ToastKind::Success | Info | Warning | Error)`.
   `editor_view.rs::handle_editor_input`; `keybindings.toml` only remaps the
   global actions dispatched via `app_actions.rs`. The Markdown preview's
   PageUp/PageDown handling is a separate, independent hardcoded path (§4.8).
-- **Find-in-files runs on a background worker thread** (`run_folder_search` in
-  `app.rs`): matches stream over an `mpsc` channel into `search_results`,
-  drained 200 per frame by `poll_search_worker`, with an `AtomicBool` cancel
-  flag (new search / folder change / app exit). Results are still capped at
-  1000 matches. It is single-threaded per search — there is no parallel file
-  searching or gitignore awareness (that would be the `ignore`-crate upgrade).
+- **Find-in-files** lives in `folder_search.rs`. `run_folder_search` walks
+  the folder with the `ignore` crate's parallel walker (ripgrep's walker):
+  optional `.gitignore`/`.ignore`/hidden-file skipping (dialog checkbox, on
+  by default), `.git`/`.svn`/`.hg` always skipped. Each file is decoded with
+  `nr_core::EncodingDetector` (as when opening a file) and matched with
+  `nr_search::SearchEngine::find_all` (as in the Find bar), so positions agree
+  with the editor. Binary = NUL in the first 8,000 bytes (git's heuristic);
+  files over 64 MB are skipped; skipped files are counted and shown in the
+  status bar. Per-file result batches stream over an `mpsc` channel, drained
+  by `poll_search_worker`, with an `AtomicBool` cancel flag (new search /
+  folder change / app exit); the list is sorted by path and position when the
+  search ends. Capped at 10,000 matches, enforced atomically across threads.
 - **Markdown preview**: no image rendering, no clickable relative links to
   other local files, no live-preview-while-editing, no side-by-side split
   view — all deliberate v1 scope cuts, see §4.8's "Deliberately out of

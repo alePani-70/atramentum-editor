@@ -1509,7 +1509,7 @@ mod tests {
         let mut last_x = -1.0f32;
         for (i, (byte, _)) in line
             .char_indices()
-            .chain(std::iter::once((line.len(), ' ')))
+            .chain(std::iter::once((line.len(), '\0')))
             .enumerate()
         {
             let x = galley_x_at_byte(&galley, byte);

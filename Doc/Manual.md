@@ -357,7 +357,19 @@ Enter.  The dialog lets you:
 
 - **Folder** — choose the directory to search (defaults to the open folder);
   use the **...** button to browse for a different directory.
+- **Match case** — only find text with the same upper/lower case (shared
+  with the Find bar's case toggle).
+- **Regular expression** — treat the query as a regular expression (Rust
+  regex syntax, e.g. `fn \w+\(`, `TODO|FIXME`).  `^` and `$` match at the
+  start and end of every line, in LF and CRLF files alike.  An invalid
+  expression is reported in the dialog, which stays open so you can fix it.
+  Matches of empty text (e.g. from `a*`) are not listed.
 - **Search subfolders** — also search child directories (on by default).
+- **Skip hidden files and files excluded by .gitignore** — on by default.
+  Skips hidden files and folders and anything a `.gitignore` or `.ignore`
+  file excludes (for example build output such as `target/`), which makes
+  searches in code projects much faster.  Turn it off to search everything.
+  Version-control folders (`.git`, `.svn`, `.hg`) are never searched.
 - **File types** — by default all supported source and text files are
   searched.  Add extra types as a comma-separated list (e.g. `ini,gxp`),
   or enter `*` to search every file.
@@ -365,6 +377,17 @@ Enter.  The dialog lets you:
 Results are shown in the **Results** tab of the sidebar as they are found
 (the search runs in the background): the file name, line number, and a
 preview of the matching line.  Click a result to jump to that position.
+When the search ends the list is sorted by file and line, and the status bar
+shows how many matches and files were found and how many files were
+searched.
+
+Files are read with the same encoding detection the editor uses when it
+opens a file, so UTF-8, UTF-8 with BOM, UTF-16 and Windows-1252 (ANSI) files
+are all searched, and the line and column of each result match what the
+editor shows.  Files the search cannot read are counted in the status bar,
+never dropped silently: binary files (a NUL byte in the first 8,000 bytes),
+files over 64 MB, and unreadable files.  At most 10,000 matches are listed;
+the status bar says so when the limit is reached.
 
 ---
 

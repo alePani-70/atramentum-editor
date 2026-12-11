@@ -102,6 +102,8 @@ impl AtramentumApp {
                     }
                 }
                 self.find_in_files_visible = true;
+                self.find_in_files_focus_query = true;
+                self.find_in_files_error = None;
             }
 
             // View
