@@ -1,4 +1,4 @@
-name = "Inferno"
+name = "Ember Latte"
 author = "Atramentum Team"
 version = "1.0"
 is_dark = true
@@ -43,7 +43,8 @@ foreground = "#f2e2d2"
 gutter_bg = "#1c0f0b"
 gutter_fg = "#b0856a"
 current_line_bg = "#271611"
-selection_bg = "#5e2a12"
+selection_bg = "#855d4b"
+selection_fg = "#ffffff"
 match_bracket_bg = "#5c3220"
 highlight_word_bg = "#452416"
 

@@ -1,4 +1,4 @@
-name = "Sunset Lantern"
+name = "Firefly Dusk"
 author = "Atramentum"
 version = "1.0"
 is_dark = true
@@ -43,7 +43,8 @@ foreground = "#fff8ee"
 gutter_bg = "#1a1520"
 gutter_fg = "#b3a8bc"
 current_line_bg = "#271f2e"
-selection_bg = "#2e4a63"
+selection_bg = "#586e82"
+selection_fg = "#fff8ee"
 match_bracket_bg = "#4a3d57"
 highlight_word_bg = "#3d3328"
 

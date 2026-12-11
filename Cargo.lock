@@ -397,7 +397,7 @@ checksum = "1505bd5d3d116872e7271a6d4e16d81d0c8570876c8de68093a09ac269d8aac0"
 
 [[package]]
 name = "atramentum"
-version = "0.4.2"
+version = "0.5.0"
 dependencies = [
  "anyhow",
  "arboard",
@@ -2230,7 +2230,7 @@ checksum = "2bf50223579dc7cdcfb3bfcacf7069ff68243f8c363f62ffa99cf000a6b9c451"
 
 [[package]]
 name = "nr-config"
-version = "0.4.2"
+version = "0.5.0"
 dependencies = [
  "dirs",
  "serde",
@@ -2242,7 +2242,7 @@ dependencies = [
 
 [[package]]
 name = "nr-core"
-version = "0.4.2"
+version = "0.5.0"
 dependencies = [
  "proptest",
  "ropey",
@@ -2251,7 +2251,7 @@ dependencies = [
 
 [[package]]
 name = "nr-format"
-version = "0.4.2"
+version = "0.5.0"
 dependencies = [
  "serde",
  "serde_json",
@@ -2261,7 +2261,7 @@ dependencies = [
 
 [[package]]
 name = "nr-search"
-version = "0.4.2"
+version = "0.5.0"
 dependencies = [
  "regex",
  "thiserror 1.0.69",
@@ -2269,7 +2269,7 @@ dependencies = [
 
 [[package]]
 name = "nr-theme"
-version = "0.4.2"
+version = "0.5.0"
 dependencies = [
  "ecolor",
  "serde",

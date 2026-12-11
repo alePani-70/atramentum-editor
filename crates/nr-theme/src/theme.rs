@@ -6,7 +6,7 @@ use serde::{Deserialize, Serialize};
 #[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
 #[serde(default)]
 pub struct Theme {
-    /// Theme name (e.g., "Dark+", "Pastel")
+    /// Theme name (e.g., "Midnight Oil", "Bubblegum Breeze")
     pub name: String,
     /// Theme author
     pub author: String,
@@ -111,6 +111,8 @@ pub struct EditorColors {
     pub current_line_bg: String,
     /// Text selection background
     pub selection_bg: String,
+    /// Text color inside the selection. Empty keeps the syntax colors.
+    pub selection_fg: String,
     /// Matched bracket highlight
     pub match_bracket_bg: String,
     /// Current word highlight (same word occurrences)
@@ -207,6 +209,23 @@ impl Theme {
     pub fn selection_bg_color(&self) -> ecolor::Color32 {
         hex_to_color32(&self.editor_colors.selection_bg)
             .unwrap_or(ecolor::Color32::from_rgb(0x26, 0x4f, 0x78))
+    }
+
+    /// Get the color for selected editor text, if the theme sets one.
+    /// `None` means selected text keeps its syntax colors.
+    pub fn selection_fg_color(&self) -> Option<ecolor::Color32> {
+        hex_to_color32(&self.editor_colors.selection_fg)
+    }
+
+    /// Get the selection background for UI widgets (text fields, lists).
+    /// Falls back to the editor selection color.
+    pub fn ui_selection_bg_color(&self) -> ecolor::Color32 {
+        hex_to_color32(&self.ui_colors.selection_bg).unwrap_or(self.selection_bg_color())
+    }
+
+    /// Get the editor caret color. Falls back to the editor text color.
+    pub fn cursor_color(&self) -> ecolor::Color32 {
+        hex_to_color32(&self.ui_colors.cursor).unwrap_or(self.editor_fg_color())
     }
 
     /// Get separator/divider line color

@@ -16,7 +16,7 @@ under `%APPDATA%`.
 - **Find and replace** with optional regex support
 - **Format document** — pretty-print JSON (key order preserved), XML, and
   HTML (`Alt+Shift+F`)
-- **Multiple colour themes** — 18 built-in themes plus support for custom
+- **Multiple colour themes** — 19 built-in themes plus support for custom
   user-defined themes
 - **File explorer sidebar** and cross-file search
 - **Multiple encoding support** — UTF-8, UTF-16, Windows-1252, and more

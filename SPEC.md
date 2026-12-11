@@ -426,15 +426,16 @@ pub struct Theme {
 - `load_from_file(path)` loads a theme from a TOML file; the GUI calls this at
   startup for every `*.toml` in `<config_dir>/themes/` (user themes).
 - `active_theme()` returns the current theme with fallback chain:
-  active → `"Deep Sea"` → `"Dark+"` → any loaded → default.
+  active → `"Kraken's Nap"` → `"Midnight Oil"` → any loaded → default.
 - `set_active(name)` switches theme.
 - `list_themes()` returns sorted names.
 
-Built-in themes: `Dark+`, `Light+`, `Pastel`, `Pastel Dreams`,
-`Solarized Dark`, `Solarized Light`, `Light Classic`, `Warm Modern`,
-`GitHub Dark`, `Catppuccin Mocha`, `Deep Sea`, `Inferno`, `Forest`,
-`Colorful`, `Gruvbox Dark`, `Gruvbox Light`, `Tangerine Cream`,
-`Sunset Lantern`.
+Built-in themes: `Midnight Oil`, `Clotted Cream`, `Bubblegum Breeze`,
+`Unicorn Nap`, `Moonlit Lagoon`, `Sandcastle Siesta`, `Grandpa's Spreadsheet`,
+`Fireside Slippers`, `Octopus Ink`, `Shrinking Violet`, `Kraken's Nap`,
+`Ember Latte`, `Dragon's Breath`, `Moss & Mischief`, `Parrot Party`,
+`Burnt Toast`, `Grandma's Kitchen`, `Orange Panic`, `Firefly Dusk`.
+Names used up to v0.4.2 resolve through `legacy_theme_name()`.
 
 Colour accessors (`Theme`):
 
@@ -442,7 +443,12 @@ Colour accessors (`Theme`):
   `ui_bg_color`, `separator_color`, `accent_color`, `panel_bg_color`,
   `button_bg_color`, `button_hover_bg_color`, `input_bg_color`,
   `tab_border_color`, `toolbar_border_color`, `status_bar_border_color`,
-  `status_bar_bg_color`, `status_bar_fg_color`
+  `status_bar_bg_color`, `status_bar_fg_color`, `cursor_color` (editor
+  caret), `ui_selection_bg_color` (egui widgets)
+- `selection_fg_color() -> Option<Color32>`: selected editor text colour.
+  When set, `editor_view` paints each row in clipped strips: syntax colours
+  outside the selection, `selection_fg` inside it. `None` keeps syntax
+  colours.
 - `syntax_color(token_type)` maps token type strings such as `"keyword"`,
   `"string"`, `"comment.doc"`, `"type.builtin"`, etc. to `ecolor::Color32`.
 

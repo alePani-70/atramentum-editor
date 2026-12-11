@@ -56,7 +56,7 @@ See **Manual.md → Updates** for details, including how to turn off automatic c
 - **Find and replace** with optional regex support, plus background **Find in Files**
 - **Format document**: pretty-print JSON, XML, HTML and more with one keystroke (`Alt+Shift+F`)
 - **Markdown preview**
-- **18 built-in colour themes**, or add your own
+- **19 built-in colour themes**, or add your own
 - **File explorer sidebar**
 - **Multiple encoding support**: UTF-8, UTF-16, Windows-1252 and more
 - **Session restore**: reopens the files you had open last time

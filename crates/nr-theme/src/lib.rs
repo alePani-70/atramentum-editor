@@ -1,7 +1,7 @@
 //! nr-theme - Theme engine for Atramentum
 //!
 //! Manages syntax highlighting color schemes and UI theming.
-//! Supports 13 built-in themes and custom user-defined themes.
+//! Supports 19 built-in themes and custom user-defined themes.
 //! Themes are loaded from TOML files and can be hot-swapped at runtime.
 
 mod builtin_themes;
@@ -34,7 +34,7 @@ impl ThemeManager {
 
         Self {
             themes,
-            active: "Deep Sea".to_string(),
+            active: "Kraken's Nap".to_string(),
         }
     }
 
@@ -54,14 +54,14 @@ impl ThemeManager {
 
     /// Get the currently active theme.
     ///
-    /// Falls back to "Deep Sea", then "Dark+", then to any loaded theme, then
+    /// Falls back to "Kraken's Nap", then "Midnight Oil", then to any loaded theme, then
     /// (only for a completely empty manager) to a lazily-built default — never
     /// panics.
     pub fn active_theme(&self) -> &Theme {
         self.themes
             .get(&self.active)
-            .or_else(|| self.themes.get("Deep Sea"))
-            .or_else(|| self.themes.get("Dark+"))
+            .or_else(|| self.themes.get("Kraken's Nap"))
+            .or_else(|| self.themes.get("Midnight Oil"))
             .or_else(|| self.themes.values().next())
             .unwrap_or_else(|| {
                 static DEFAULT_THEME: std::sync::OnceLock<Theme> = std::sync::OnceLock::new();
@@ -74,15 +74,22 @@ impl ThemeManager {
         self.themes.get(name)
     }
 
-    /// Set the active theme by name
+    /// Set the active theme by name.
+    ///
+    /// A built-in theme name from v0.4.2 or earlier (e.g. `"Deep Sea"`) that no loaded theme
+    /// uses any more resolves to the built-in theme's new name, so settings
+    /// saved by older versions keep the theme the user picked.
     pub fn set_active(&mut self, name: &str) -> Result<(), ThemeError> {
-        if self.themes.contains_key(name) {
-            info!("Switching to theme '{}'", name);
-            self.active = name.to_string();
-            Ok(())
+        let resolved = if self.themes.contains_key(name) {
+            name
         } else {
-            Err(ThemeError::ThemeNotFound(name.to_string()))
-        }
+            legacy_theme_name(name)
+                .filter(|new| self.themes.contains_key(*new))
+                .ok_or_else(|| ThemeError::ThemeNotFound(name.to_string()))?
+        };
+        info!("Switching to theme '{}'", resolved);
+        self.active = resolved.to_string();
+        Ok(())
     }
 
     /// List all available theme names
@@ -98,6 +105,34 @@ impl ThemeManager {
     }
 }
 
+/// Maps a built-in theme name used up to v0.4.2 to its current name.
+///
+/// "Inferno" maps to "Ember Latte" (the red-brown palette that carried the
+/// Inferno name), not to the newer "Dragon's Breath".
+pub fn legacy_theme_name(old: &str) -> Option<&'static str> {
+    Some(match old {
+        "Dark+" => "Midnight Oil",
+        "Light+" => "Clotted Cream",
+        "Pastel" => "Bubblegum Breeze",
+        "Pastel Dreams" => "Unicorn Nap",
+        "Solarized Dark" => "Moonlit Lagoon",
+        "Solarized Light" => "Sandcastle Siesta",
+        "Light Classic" => "Grandpa's Spreadsheet",
+        "Warm Modern" => "Fireside Slippers",
+        "GitHub Dark" => "Octopus Ink",
+        "Catppuccin Mocha" => "Shrinking Violet",
+        "Deep Sea" => "Kraken's Nap",
+        "Inferno" => "Ember Latte",
+        "Forest" => "Moss & Mischief",
+        "Colorful" => "Parrot Party",
+        "Gruvbox Dark" => "Burnt Toast",
+        "Gruvbox Light" => "Grandma's Kitchen",
+        "Tangerine Cream" => "Orange Panic",
+        "Sunset Lantern" => "Firefly Dusk",
+        _ => return None,
+    })
+}
+
 impl Default for ThemeManager {
     fn default() -> Self {
         Self::new()
@@ -108,11 +143,120 @@ impl Default for ThemeManager {
 mod tests {
     use super::*;
 
+    /// WCAG 2 contrast ratio between two opaque colors.
+    fn contrast(a: ecolor::Color32, b: ecolor::Color32) -> f32 {
+        fn lum(c: ecolor::Color32) -> f32 {
+            let ch = |v: u8| {
+                let v = v as f32 / 255.0;
+                if v <= 0.03928 {
+                    v / 12.92
+                } else {
+                    ((v + 0.055) / 1.055).powf(2.4)
+                }
+            };
+            0.2126 * ch(c.r()) + 0.7152 * ch(c.g()) + 0.0722 * ch(c.b())
+        }
+        let (x, y) = (lum(a), lum(b));
+        (x.max(y) + 0.05) / (x.min(y) + 0.05)
+    }
+
+    /// Orange Panic keeps its palette exactly as designed (see
+    /// Doc/Themes-Design.md), so it is exempt from the syntax and
+    /// selection checks below.
+    const PALETTE_EXEMPT: &str = "Orange Panic";
+
+    #[test]
+    fn syntax_colors_readable_on_paper_and_current_line() {
+        let tm = ThemeManager::new();
+        for name in tm.list_themes() {
+            if name == PALETTE_EXEMPT {
+                continue;
+            }
+            let t = tm.get_theme(name).unwrap();
+            let paper = crate::theme::hex_to_color32(&t.editor_colors.background).unwrap();
+            let line = crate::theme::hex_to_color32(&t.editor_colors.current_line_bg).unwrap();
+            let syntax = toml::Value::try_from(&t.syntax_colors).unwrap();
+            for (token, hex) in syntax.as_table().unwrap() {
+                // Deprecated code is meant to look faded.
+                if token == "deprecated" {
+                    continue;
+                }
+                let ink = crate::theme::hex_to_color32(hex.as_str().unwrap()).unwrap();
+                for (bg_name, bg) in [("paper", paper), ("current line", line)] {
+                    let c = contrast(ink, bg);
+                    assert!(c >= 4.5, "{name}: {token} on {bg_name} is {c:.2}:1");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn selection_and_caret_are_visible() {
+        let tm = ThemeManager::new();
+        for name in tm.list_themes() {
+            let t = tm.get_theme(name).unwrap();
+            let paper = crate::theme::hex_to_color32(&t.editor_colors.background).unwrap();
+            let line = crate::theme::hex_to_color32(&t.editor_colors.current_line_bg).unwrap();
+            let caret = t.cursor_color();
+            assert!(contrast(caret, paper) >= 3.0, "{name}: caret on paper");
+            assert!(
+                contrast(caret, line) >= 3.0,
+                "{name}: caret on current line"
+            );
+            let sel = t.selection_bg_color();
+            match t.selection_fg_color() {
+                // Selected text drawn in one color: the fill can be strong.
+                Some(sel_fg) => {
+                    let c = contrast(sel_fg, sel);
+                    assert!(c >= 4.5, "{name}: selected text is {c:.2}:1");
+                    if name != PALETTE_EXEMPT {
+                        assert!(contrast(sel, paper) >= 3.0, "{name}: selection vs paper");
+                        assert!(contrast(sel, line) >= 3.0, "{name}: selection vs line");
+                    }
+                }
+                // Selected text keeps its syntax colors: the fill must be a
+                // visible tint that every syntax color still reads on.
+                None => {
+                    assert!(contrast(sel, paper) >= 1.3, "{name}: selection too faint");
+                    let syntax = toml::Value::try_from(&t.syntax_colors).unwrap();
+                    for (token, hex) in syntax.as_table().unwrap() {
+                        let ink = crate::theme::hex_to_color32(hex.as_str().unwrap()).unwrap();
+                        let c = contrast(ink, sel);
+                        assert!(c >= 3.0, "{name}: {token} on selection is {c:.2}:1");
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn legacy_names_resolve_to_renamed_builtins() {
+        let mut tm = ThemeManager::new();
+        tm.set_active("Inferno").unwrap();
+        assert_eq!(tm.active_theme().name, "Ember Latte");
+        tm.set_active("Catppuccin Mocha").unwrap();
+        assert_eq!(tm.active_theme().name, "Shrinking Violet");
+        for old in [
+            "Dark+",
+            "Pastel",
+            "Solarized Light",
+            "Gruvbox Dark",
+            "Tangerine Cream",
+        ] {
+            tm.set_active(old).unwrap();
+            assert_eq!(
+                Some(tm.active_theme().name.as_str()),
+                legacy_theme_name(old)
+            );
+        }
+        assert!(tm.set_active("No Such Theme").is_err());
+    }
+
     #[test]
     fn builtin_themes_load() {
         let tm = ThemeManager::new();
-        assert_eq!(tm.list_themes().len(), 18);
-        assert_eq!(tm.active_theme().name, "Deep Sea");
+        assert_eq!(tm.list_themes().len(), 19);
+        assert_eq!(tm.active_theme().name, "Kraken's Nap");
     }
 
     #[test]

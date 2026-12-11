@@ -138,7 +138,7 @@ pub struct ThemeSettings {
 impl Default for ThemeSettings {
     fn default() -> Self {
         Self {
-            name: "Deep Sea".to_string(),
+            name: "Kraken's Nap".to_string(),
         }
     }
 }

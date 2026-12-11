@@ -371,7 +371,7 @@ fn apply_theme_change(
     name: &str,
 ) {
     if theme_manager.set_active(name).is_ok() {
-        settings.theme.name = name.to_string();
+        settings.theme.name = theme_manager.active_theme().name.clone();
     }
 }
 
@@ -417,7 +417,7 @@ impl AtramentumApp {
         instance_server: Option<crate::single_instance::InstanceServer>,
     ) -> Self {
         let mut theme_manager = ThemeManager::new();
-        let config = ConfigManager::new();
+        let mut config = ConfigManager::new();
         load_user_themes(&mut theme_manager, config.config_dir());
 
         // Apply settings from config
@@ -434,7 +434,11 @@ impl AtramentumApp {
 
         // Try to set active theme from config
         let mut tm = theme_manager;
-        let _ = tm.set_active(&config.settings.theme.name);
+        // A theme name from v0.4.2 or earlier resolves to its renamed built-in; store the
+        // current name so the next save writes it.
+        if tm.set_active(&config.settings.theme.name).is_ok() {
+            config.settings.theme.name = tm.active_theme().name.clone();
+        }
 
         let mut app = Self {
             documents: HashMap::new(),
@@ -2000,7 +2004,7 @@ fn themed_style(base: &egui::Style, theme: &nr_theme::Theme) -> egui::Style {
     // Input fields (find bar, dialogs) use the theme's input background so
     // they read as inset fields, clearly distinct from the dialog surface.
     style.visuals.extreme_bg_color = theme.input_bg_color();
-    style.visuals.selection.bg_fill = theme.selection_bg_color();
+    style.visuals.selection.bg_fill = theme.ui_selection_bg_color();
     // Egui's defaults here are subtle (1px focus outline, thin text caret) —
     // bump both so a focused field (e.g. the find/replace bar) is obviously
     // focused and obviously has a typing cursor in it.
@@ -2302,7 +2306,7 @@ mod tests {
         let base = egui::Style::default();
         let manager = ThemeManager::new();
         let names = manager.list_themes();
-        assert!(names.len() >= 18, "expected all built-in themes");
+        assert!(names.len() >= 19, "expected all built-in themes");
         for name in names {
             let theme = manager.get_theme(name).unwrap();
             let style = themed_style(&base, theme);
@@ -2318,7 +2322,10 @@ mod tests {
                 assert!(c >= 4.5, "{}: {what} contrast {c:.2} < 4.5", theme.name);
             }
             // Glyphs (checkmarks, arrows) sit on the button fill.
-            let glyph = contrast(v.widgets.inactive.fg_stroke.color, v.widgets.inactive.bg_fill);
+            let glyph = contrast(
+                v.widgets.inactive.fg_stroke.color,
+                v.widgets.inactive.bg_fill,
+            );
             assert!(glyph >= 3.0, "{}: glyph contrast {glyph:.2}", theme.name);
         }
     }
@@ -2358,14 +2365,14 @@ mod tests {
 
         // Changing the theme through the helper should update both the manager
         // and the settings that will be saved to disk.
-        apply_theme_change(&mut theme_manager, &mut settings, "Pastel");
-        assert_eq!(theme_manager.active_theme().name, "Pastel");
-        assert_eq!(settings.theme.name, "Pastel");
+        apply_theme_change(&mut theme_manager, &mut settings, "Bubblegum Breeze");
+        assert_eq!(theme_manager.active_theme().name, "Bubblegum Breeze");
+        assert_eq!(settings.theme.name, "Bubblegum Breeze");
 
         // Invalid theme names leave both unchanged.
         apply_theme_change(&mut theme_manager, &mut settings, "DefinitelyMissing");
-        assert_eq!(theme_manager.active_theme().name, "Pastel");
-        assert_eq!(settings.theme.name, "Pastel");
+        assert_eq!(theme_manager.active_theme().name, "Bubblegum Breeze");
+        assert_eq!(settings.theme.name, "Bubblegum Breeze");
 
         // The initial theme can be restored.
         apply_theme_change(&mut theme_manager, &mut settings, &initial);
@@ -2489,7 +2496,7 @@ mod tests {
         assert!(theme_manager.get_theme("My Custom").is_some());
         assert!(theme_manager.get_theme("Ignored").is_none());
         // Broken files are skipped, not fatal, and built-ins are untouched.
-        assert!(theme_manager.get_theme("Deep Sea").is_some());
+        assert!(theme_manager.get_theme("Kraken's Nap").is_some());
 
         let _ = std::fs::remove_dir_all(&dir);
     }

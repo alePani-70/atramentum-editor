@@ -283,7 +283,7 @@ font_size = 20.0
         assert_eq!(s.editor.font_size, 20.0);
         assert_eq!(s.editor.tab_size, 4); // default preserved
         assert!(s.ui.show_status_bar); // default preserved
-        assert_eq!(s.theme.name, "Deep Sea");
+        assert_eq!(s.theme.name, "Kraken's Nap");
     }
 
     #[test]

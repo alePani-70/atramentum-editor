@@ -1,4 +1,4 @@
-name = "Deep Sea"
+name = "Kraken's Nap"
 author = "Atramentum Team"
 version = "1.0"
 is_dark = true
@@ -43,7 +43,8 @@ foreground = "#d9e9e6"
 gutter_bg = "#0e1c26"
 gutter_fg = "#7aa8b4"
 current_line_bg = "#142836"
-selection_bg = "#1e4f63"
+selection_bg = "#507685"
+selection_fg = "#ffffff"
 match_bracket_bg = "#2a5a6e"
 highlight_word_bg = "#1f4456"
 

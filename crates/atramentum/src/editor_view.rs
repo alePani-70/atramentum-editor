@@ -379,7 +379,7 @@ impl AtramentumApp {
         }
         if let Some(doc_id) = self.active_doc {
             // Extract the colors we need instead of cloning the whole Theme per frame.
-            let (gutter_fg, current_line_bg, selection_bg, cursor_color) = {
+            let (gutter_fg, current_line_bg, selection_bg, selection_fg, cursor_color) = {
                 let theme = self.theme_manager.active_theme();
                 (
                     hex_to_color32(&theme.editor_colors.gutter_fg)
@@ -388,8 +388,8 @@ impl AtramentumApp {
                         .unwrap_or(egui::Color32::from_gray(40)),
                     hex_to_color32(&theme.editor_colors.selection_bg)
                         .unwrap_or(egui::Color32::from_rgb(38, 79, 120)),
-                    hex_to_color32(&theme.editor_colors.foreground)
-                        .unwrap_or(egui::Color32::from_gray(220)),
+                    theme.selection_fg_color(),
+                    theme.cursor_color(),
                 )
             };
 
@@ -707,7 +707,9 @@ impl AtramentumApp {
                             font_size,
                         );
 
-                        // Render text selection highlight
+                        // Render text selection highlight. Remember its x span
+                        // so the text inside can be repainted in `selection_fg`.
+                        let mut selected_span: Option<(f32, f32)> = None;
                         if has_selection {
                             let line_start = doc.line_start_byte(row.line);
                             let row_start_abs = line_start + row.start_byte;
@@ -733,6 +735,7 @@ impl AtramentumApp {
                                     egui::vec2(sel_x1 - sel_x0, line_height),
                                 );
                                 ui.painter().rect_filled(highlight_rect, 0.0, selection_bg);
+                                selected_span = Some((sel_x0, sel_x1));
                             }
                         }
 
@@ -740,7 +743,33 @@ impl AtramentumApp {
                         let text_pos = ui.cursor().min + egui::vec2(text_x, line_y + 2.0);
 
                         if !row_text.is_empty() {
-                            ui.painter().galley(text_pos, galley.clone());
+                            match (selected_span, selection_fg) {
+                                (Some((x0, x1)), Some(sel_fg)) => {
+                                    // Paint the row in three clipped strips: syntax
+                                    // colors left and right of the selection, the
+                                    // theme's selected-text color inside it.
+                                    let top = ui.cursor().min.y + line_y;
+                                    let left = ui.cursor().min.x + text_x;
+                                    let strip = |a: f32, b: f32| {
+                                        egui::Rect::from_min_max(
+                                            egui::pos2(a, top),
+                                            egui::pos2(b, top + line_height),
+                                        )
+                                    };
+                                    let far = left + galley.size().x + 1.0;
+                                    let painter = ui.painter();
+                                    painter
+                                        .with_clip_rect(strip(left - 4.0, left + x0))
+                                        .galley(text_pos, galley.clone());
+                                    painter
+                                        .with_clip_rect(strip(left + x1, far))
+                                        .galley(text_pos, galley.clone());
+                                    painter
+                                        .with_clip_rect(strip(left + x0, left + x1))
+                                        .galley_with_color(text_pos, galley.clone(), sel_fg);
+                                }
+                                _ => ui.painter().galley(text_pos, galley.clone()),
+                            }
                         }
 
                         // Draw cursor on the row that contains it.
