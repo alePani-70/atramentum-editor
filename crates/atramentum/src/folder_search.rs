@@ -573,6 +573,24 @@ mod tests {
     }
 
     #[test]
+    fn whole_word_search_in_files() {
+        let dir = temp_dir("word");
+        std::fs::write(dir.join("a.txt"), "id idx id_2 (id)\nmyid id\n").unwrap();
+        let mut p = params(&dir, "id");
+        p.options.whole_word = true;
+        let (results, _) = run(p.clone());
+        let found: Vec<(usize, usize)> = results.iter().map(|r| (r.line, r.column)).collect();
+        assert_eq!(found, vec![(1, 1), (1, 14), (2, 6)]);
+        // Regex mode follows exactly the same rule.
+        p.options.use_regex = true;
+        let (regex_results, _) = run(p);
+        let regex_found: Vec<(usize, usize)> =
+            regex_results.iter().map(|r| (r.line, r.column)).collect();
+        assert_eq!(regex_found, found);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
     fn saved_extensions_upgrade_only_when_uncustomized() {
         let current = "rs,txt,stg,gxp";
         assert_eq!(upgrade_saved_extensions("rs,txt", current), current);

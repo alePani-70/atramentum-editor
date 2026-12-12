@@ -448,6 +448,11 @@ impl AtramentumApp {
 
                     ui.horizontal(|ui| {
                         ui.checkbox(&mut self.find_case_sensitive, "Match case");
+                        ui.checkbox(&mut self.search_whole_word, "Whole word")
+                            .on_hover_text(
+                                "Only matches not preceded or followed by a letter, \
+                                 digit or underscore.",
+                            );
                         ui.checkbox(&mut self.search_use_regex, "Regular expression")
                             .on_hover_text(
                                 "Rust regex syntax. ^ and $ match at the start and end \

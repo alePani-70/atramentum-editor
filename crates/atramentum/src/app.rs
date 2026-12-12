@@ -173,6 +173,8 @@ pub struct AtramentumApp {
     pub find_in_files_focus_query: bool,
     /// Find in Files treats the query as a regular expression
     pub search_use_regex: bool,
+    /// Find in Files only matches whole words
+    pub search_whole_word: bool,
     /// Why the last Find in Files request could not start (shown in the dialog)
     pub find_in_files_error: Option<String>,
     /// Find-in-files search results
@@ -367,6 +369,7 @@ impl AtramentumApp {
             search_skip_ignored: true,
             find_in_files_focus_query: false,
             search_use_regex: false,
+            search_whole_word: false,
             find_in_files_error: None,
             search_results: Vec::new(),
             search_rx: None,
@@ -774,6 +777,7 @@ impl AtramentumApp {
         let options = nr_search::SearchOptions {
             case_sensitive: self.find_case_sensitive,
             use_regex: self.search_use_regex,
+            whole_word: self.search_whole_word,
             ..Default::default()
         };
         // Reject an invalid regex up front: otherwise every file would fail

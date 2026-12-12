@@ -191,7 +191,35 @@ impl SearchEngine {
 
         let found: Option<(usize, usize)> = if options.use_regex {
             let regex = Self::get_regex(pattern, options.case_sensitive, options.whole_word)?;
-            if options.forward {
+            if options.whole_word {
+                let mut all = Vec::new();
+                let mut pos = 0;
+                while let Some((s, e, next)) = next_whole_word_match(&regex, text, pos) {
+                    all.push((s, e));
+                    pos = next;
+                }
+                if options.forward {
+                    all.iter().copied().find(|&(s, _)| s >= from).or_else(|| {
+                        if options.wrap {
+                            all.first().copied()
+                        } else {
+                            None
+                        }
+                    })
+                } else {
+                    all.iter()
+                        .copied()
+                        .rev()
+                        .find(|&(_, e)| e <= from)
+                        .or_else(|| {
+                            if options.wrap {
+                                all.last().copied()
+                            } else {
+                                None
+                            }
+                        })
+                }
+            } else if options.forward {
                 regex
                     .find_at(text, from)
                     .map(|m| (m.start(), m.end()))
@@ -354,8 +382,12 @@ impl SearchEngine {
 
     /// Compile (or fetch from cache) the regex for the given pattern/options.
     ///
-    /// When `whole_word` is set the pattern is wrapped in `\b(?:...)\b` so
-    /// regex mode honors the same whole-word semantics as literal search.
+    /// When `whole_word` is set, the pattern must be preceded and followed by
+    /// a non-word character or the text boundary: the same rule as literal
+    /// search (`whole_word_ok`, word char = alphanumeric or `_`). Unlike a
+    /// `\b...\b` wrapper this also works for patterns that start or end
+    /// with punctuation (`-x`, `foo(`). The match itself is the `WW_GROUP`
+    /// capture; iterate with `next_whole_word_match`.
     fn get_regex(
         pattern: &str,
         case_sensitive: bool,
@@ -374,7 +406,14 @@ impl SearchEngine {
             return Ok(re);
         }
         let body = if whole_word {
-            format!(r"\b(?:{})\b", pattern)
+            // Rust regex has no look-around, so the neighbours are consumed
+            // by non-capturing groups and the word is captured. `\A`/`\z`
+            // only match at the real text ends, even with find_at/captures_at.
+            format!(
+                r"(?:\A|[^\p{{Alphabetic}}\p{{N}}_])(?P<{g}>{p})(?:[^\p{{Alphabetic}}\p{{N}}_]|\z)",
+                g = WW_GROUP,
+                p = pattern
+            )
         } else {
             pattern.to_string()
         };
@@ -401,14 +440,29 @@ impl SearchEngine {
     ) -> Result<Vec<SearchResult>, SearchError> {
         let regex = Self::get_regex(pattern, options.case_sensitive, options.whole_word)?;
 
+        let spans: Vec<(usize, usize)> = if options.whole_word {
+            let mut v = Vec::new();
+            let mut pos = 0;
+            while let Some((s, e, next)) = next_whole_word_match(&regex, text, pos) {
+                v.push((s, e));
+                pos = next;
+            }
+            v
+        } else {
+            regex
+                .find_iter(text)
+                .map(|m| (m.start(), m.end()))
+                .collect()
+        };
+
         let mut results = Vec::new();
         let mut line = 1;
         let mut col = 1;
         let mut last_pos = 0;
 
-        for mat in regex.find_iter(text) {
+        for (start, end) in spans {
             // Incremental single-pass line/col tracking (avoids O(n) per match)
-            for (_, ch) in text[last_pos..mat.start()].char_indices() {
+            for (_, ch) in text[last_pos..start].char_indices() {
                 if ch == '\n' {
                     line += 1;
                     col = 1;
@@ -416,12 +470,12 @@ impl SearchEngine {
                     col += 1;
                 }
             }
-            last_pos = mat.start();
+            last_pos = start;
 
             results.push(SearchResult {
-                start: mat.start(),
-                end: mat.end(),
-                matched_text: mat.as_str().to_string(),
+                start,
+                end,
+                matched_text: text[start..end].to_string(),
                 line,
                 column: col,
             });
@@ -429,6 +483,28 @@ impl SearchEngine {
 
         Ok(results)
     }
+}
+
+/// Capture group holding the match itself in a whole-word regex.
+const WW_GROUP: &str = "nr_whole_word";
+
+/// Next whole-word match of a regex built by `get_regex(.., whole_word: true)`
+/// at or after byte `pos`: returns (start, end, where to search next). The
+/// next search starts at the end of the word, not of the consumed trailing
+/// neighbour, so that neighbour can lead the next word ("cat cat").
+fn next_whole_word_match(re: &Regex, text: &str, pos: usize) -> Option<(usize, usize, usize)> {
+    if pos > text.len() {
+        return None;
+    }
+    let caps = re.captures_at(text, pos)?;
+    let m = caps.name(WW_GROUP)?;
+    let next = if m.end() > m.start() {
+        m.end()
+    } else {
+        // Empty word: step one char so the loop always makes progress.
+        m.end() + text[m.end()..].chars().next().map_or(1, char::len_utf8)
+    };
+    Some((m.start(), m.end(), next))
 }
 
 /// Convert a byte offset to (line, column) - both 1-based
@@ -702,6 +778,57 @@ mod tests {
             .unwrap()
             .unwrap();
         assert_eq!(r.start, 8);
+    }
+
+    #[test]
+    fn test_regex_whole_word_matches_literal_rules() {
+        let opts = SearchOptions {
+            use_regex: true,
+            whole_word: true,
+            case_sensitive: true,
+            ..Default::default()
+        };
+        let spans = |text: &str, pat: &str| -> Vec<(usize, String)> {
+            SearchEngine::find_all(text, pat, opts)
+                .unwrap()
+                .into_iter()
+                .map(|m| (m.start, m.matched_text))
+                .collect()
+        };
+        // Adjacent words separated by one space are both found.
+        assert_eq!(
+            spans("cat cat", "cat"),
+            vec![(0, "cat".into()), (4, "cat".into())]
+        );
+        // Patterns starting/ending with punctuation (a \b wrapper fails here).
+        assert_eq!(spans("a -x b", r"-x"), vec![(2, "-x".into())]);
+        assert_eq!(spans("call foo( x", r"foo\("), vec![(5, "foo(".into())]);
+        // Backtracking picks the alternative that is a whole word.
+        assert_eq!(spans("abc", "ab|abc"), vec![(0, "abc".into())]);
+        // Same rule as literal mode, including non-ASCII letters.
+        assert!(spans("caféx café", "café").len() == 1);
+        let literal = SearchOptions {
+            use_regex: false,
+            ..opts
+        };
+        for (text, pat) in [("x_y x y", "x"), ("a1 a 1a", "a"), ("é é", "é")] {
+            let lit = SearchEngine::find_all(text, pat, literal).unwrap();
+            let re = SearchEngine::find_all(text, pat, opts).unwrap();
+            assert_eq!(
+                lit.iter().map(|m| m.start).collect::<Vec<_>>(),
+                re.iter().map(|m| m.start).collect::<Vec<_>>(),
+                "{text:?} / {pat:?}"
+            );
+        }
+        // find_next forward, wrap and backward.
+        let at = |from, forward| {
+            SearchEngine::find_next("cat x cat", "cat", from, SearchOptions { forward, ..opts })
+                .unwrap()
+                .map(|m| m.start)
+        };
+        assert_eq!(at(1, true), Some(6));
+        assert_eq!(at(7, true), Some(0));
+        assert_eq!(at(9, false), Some(6));
     }
 
     #[test]

@@ -359,6 +359,9 @@ Enter.  The dialog lets you:
   use the **...** button to browse for a different directory.
 - **Match case** — only find text with the same upper/lower case (shared
   with the Find bar's case toggle).
+- **Whole word** — only find matches that are not preceded or followed by a
+  letter, digit or underscore (so `id` does not match inside `idx` or
+  `my_id`).  Works the same way in regular-expression mode.
 - **Regular expression** — treat the query as a regular expression (Rust
   regex syntax, e.g. `fn \w+\(`, `TODO|FIXME`).  `^` and `$` match at the
   start and end of every line, in LF and CRLF files alike.  An invalid
