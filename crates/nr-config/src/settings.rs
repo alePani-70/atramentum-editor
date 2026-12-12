@@ -39,18 +39,26 @@ impl Default for Settings {
 pub struct UpdateSettings {
     /// Check GitHub for a newer release at startup (at most once per day)
     pub auto_check: bool,
+    /// Download and install updates found by the automatic check without
+    /// asking; they take effect at the next restart
+    pub auto_install: bool,
     /// Unix time (seconds) of the last successful check
     pub last_check_unix: u64,
     /// Version the user chose to skip; automatic checks don't offer it again
     pub skipped_version: Option<String>,
+    /// Version downloaded but not installed yet (it needs administrator
+    /// rights); offered again at the next start
+    pub pending_version: Option<String>,
 }
 
 impl Default for UpdateSettings {
     fn default() -> Self {
         Self {
             auto_check: true,
+            auto_install: true,
             last_check_unix: 0,
             skipped_version: None,
+            pending_version: None,
         }
     }
 }

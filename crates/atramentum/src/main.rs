@@ -92,6 +92,14 @@ fn main() -> eframe::Result<()> {
     // Initialize logging
     tracing_subscriber::fmt::init();
 
+    let argv: Vec<std::ffi::OsString> = std::env::args_os().skip(1).collect();
+
+    // Started elevated by the updater, only to replace the exe? This may run
+    // as another (administrator) user, so do it before touching any settings.
+    if let Some(code) = updater::run_apply_update(&argv) {
+        std::process::exit(code);
+    }
+
     // Load session to restore window geometry
     let config = nr_config::ConfigManager::new();
     let window = &config.session.window;
@@ -122,7 +130,6 @@ fn main() -> eframe::Result<()> {
     // Collect any file paths passed on the command line (e.g. from Windows
     // Explorer "Open With"), handling --help/--version and ignoring unknown
     // options instead of opening them as documents.
-    let argv: Vec<std::ffi::OsString> = std::env::args_os().skip(1).collect();
     let initial_files = match parse_cli_args(&argv) {
         CliArgs::Open(files) => files,
         CliArgs::Help => {

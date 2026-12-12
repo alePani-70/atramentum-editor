@@ -44,22 +44,21 @@ unzip it anywhere, and run `atramentum.exe`. There's no installer.
 Atramentum keeps itself up to date from this repository's
 [GitHub Releases](https://github.com/alePani-70/atramentum-editor/releases):
 
-- **Checks** run automatically about 5 seconds after start-up, at most once
-  a day, and on demand with **Help → Check for Updates…**. Automatic checks
-  stay silent unless a newer version exists.
-- **The update dialog** shows the release notes and offers **Update now**,
-  **Later**, **Skip this version** or **View on GitHub**.
-- **Downloads** run in the background with a progress bar and Cancel. The
-  zip is verified against the release's SHA-256 checksum before anything is
-  installed.
-- **Restart now** goes through the normal close flow (save prompts, session
-  save). The new `atramentum.exe` then replaces the old one in place and
-  starts with your files reopened. If the swap fails, the previous version
-  is restored.
-- **Fallback:** if the program folder isn't writable (e.g. under
-  `Program Files`), it offers the download page instead.
-- **Opting out:** set `auto_check = false` under `[update]` in
-  `%APPDATA%\Atramentum\settings.toml`. The Help menu check still works.
+- **Automatic:** about 5 seconds after start-up, and at most once a day, it
+  checks for a new version, then downloads and installs it in the background.
+  When that's done, **Restart to update** appears at the right of the menu bar.
+  Click it, or keep working: the new version is used at the next start.
+- **On demand:** **Help → Check for Updates…** shows the release notes and
+  offers **Update now**, **Later** or **Skip this version**.
+- **Program Files:** if the program folder needs administrator rights, the
+  download is still automatic, and Windows asks for permission once when you
+  click **Restart to update**. Keep Atramentum in a folder you can write to
+  (e.g. `%LOCALAPPDATA%\Programs\Atramentum`) to avoid the prompt.
+- **Safe:** the zip is verified against the release's SHA-256 checksum, and
+  the previous version is restored if the swap fails. Restarting goes through
+  the normal close flow (save prompts, session save).
+- **Opting out:** **Settings → Preferences → Updates** turns off background
+  installs (you're asked first) or automatic checks altogether.
 - **Privacy:** a check is one anonymous request to the GitHub API. No
   personal data is sent.
 

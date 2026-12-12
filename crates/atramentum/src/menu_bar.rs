@@ -433,6 +433,8 @@ impl AtramentumApp {
                             ui.close_menu();
                         }
                     });
+
+                    self.update_button(ui);
                 });
             });
     }

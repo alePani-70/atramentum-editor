@@ -5,12 +5,15 @@
 //!
 //! Install strategy: Windows refuses to overwrite a running executable but
 //! allows renaming it, so the running exe is renamed to `<exe>.old`, the new
-//! one is copied into place, and the next launch deletes the `.old` file.
+//! one is moved into place, and the next launch deletes the `.old` file. The
+//! swap therefore happens while the editor is open; restarting it is what
+//! switches to the new version. If the folder needs administrator rights, the
+//! swap is done by an elevated copy of this exe (`--apply-update`).
 
 use serde::Deserialize;
 use sha2::{Digest, Sha256};
 use std::fs::File;
-use std::io::{Read, Write};
+use std::io::{Cursor, Read, Seek, Write};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::Sender;
@@ -29,6 +32,9 @@ const USER_AGENT: &str = "atramentum-updater";
 pub const AUTO_CHECK_INTERVAL_SECS: u64 = 24 * 60 * 60;
 /// Command-line flag the freshly installed exe is started with.
 pub const POST_UPDATE_FLAG: &str = "--post-update=";
+/// First argument of the elevated helper process, see [`run_apply_update`].
+const APPLY_UPDATE_FLAG: &str = "--apply-update";
+const CHECKSUM_MISMATCH: &str = "checksum mismatch: the download is corrupted or was tampered with";
 
 /// A downloadable release asset.
 #[derive(Debug, Clone, PartialEq)]
@@ -58,12 +64,13 @@ impl Release {
     }
 }
 
-/// An update downloaded, verified and extracted, ready to be installed.
+/// An update downloaded and verified, ready to be installed.
 #[derive(Debug, Clone)]
 pub struct Staged {
-    pub version: semver::Version,
-    pub exe: PathBuf,
-    pub doc_dir: Option<PathBuf>,
+    pub release: Release,
+    zip: PathBuf,
+    /// Lowercase hex digest the package must have.
+    sha256: String,
 }
 
 /// Messages from the worker threads to the UI.
@@ -77,6 +84,10 @@ pub enum Event {
         total: u64,
     },
     Downloaded(Result<Staged, String>),
+    Installed {
+        staged: Staged,
+        result: Result<(), String>,
+    },
 }
 
 // --- Pure logic (unit tested) ---------------------------------------------
@@ -175,6 +186,12 @@ pub fn now_unix() -> u64 {
         .map_or(0, |d| d.as_secs())
 }
 
+/// Whether an update downloaded in an earlier session is still waiting to be
+/// installed, in which case it's offered again without waiting a day.
+pub fn is_pending(pending: Option<&str>, current: &semver::Version) -> bool {
+    pending.and_then(parse_tag).is_some_and(|v| v > *current)
+}
+
 /// Whether an automatic check is due.
 pub fn auto_check_due(last_check_unix: u64, now: u64) -> bool {
     now.saturating_sub(last_check_unix) >= AUTO_CHECK_INTERVAL_SECS || last_check_unix > now
@@ -226,7 +243,7 @@ fn check(skipped: Option<&str>) -> Result<Option<Release>, String> {
     evaluate_release(&body, &current_version(), skipped)
 }
 
-/// Download, verify and extract `release` on a background thread, reporting
+/// Download and verify `release` on a background thread, reporting
 /// [`Event::Progress`] and finally [`Event::Downloaded`].
 pub fn spawn_download(
     release: Release,
@@ -247,7 +264,7 @@ pub fn spawn_download(
         .ok();
 }
 
-/// Message used when the user cancels a download.
+/// Message used when the user cancels a download or the permission prompt.
 pub const CANCELLED: &str = "cancelled";
 
 fn download_and_stage(
@@ -259,6 +276,7 @@ fn download_and_stage(
     let (Some(zip), Some(sha_url)) = (&release.zip, &release.sha_url) else {
         return Err("this release has no installable package".into());
     };
+    let _lock = lock_updates()?;
     let agent = agent();
 
     // Expected checksum first: it's tiny and lets us fail fast.
@@ -270,12 +288,19 @@ fn download_and_stage(
         .map_err(|e| e.to_string())?;
     let expected = parse_sha256_file(&sha_text).ok_or("checksum file is malformed")?;
 
-    let work = std::env::temp_dir()
-        .join("atramentum-update")
-        .join(release.version.to_string());
+    let work = staging_dir().join(release.version.to_string());
+    let zip_path = work.join(ZIP_ASSET);
+    let staged = Staged {
+        release: release.clone(),
+        zip: zip_path.clone(),
+        sha256: expected.clone(),
+    };
+    // Already downloaded in an earlier session but not installed yet?
+    if std::fs::read(&zip_path).is_ok_and(|data| hex(&Sha256::digest(&data)) == expected) {
+        return Ok(staged);
+    }
     let _ = std::fs::remove_dir_all(&work);
     std::fs::create_dir_all(&work).map_err(|e| format!("cannot create {}: {e}", work.display()))?;
-    let zip_path = work.join(ZIP_ASSET);
 
     // Stream the zip to disk, hashing as we go.
     let mut reader = agent
@@ -319,33 +344,15 @@ fn download_and_stage(
             zip.size
         ));
     }
-    let actual: String = hasher
-        .finalize()
-        .iter()
-        .map(|b| format!("{b:02x}"))
-        .collect();
-    if actual != expected {
-        return Err("checksum mismatch: the download is corrupted or was tampered with".into());
+    if hex(&hasher.finalize()) != expected {
+        return Err(CHECKSUM_MISMATCH.into());
     }
-
-    let extract_dir = work.join("extract");
-    extract_zip(&zip_path, &extract_dir)?;
-    let exe = extract_dir.join(EXE_IN_ZIP);
-    if !exe.is_file() {
-        return Err(format!("{EXE_IN_ZIP} not found in the package"));
-    }
-    let doc_dir = Some(extract_dir.join("Doc")).filter(|d| d.is_dir());
-    Ok(Staged {
-        version: release.version.clone(),
-        exe,
-        doc_dir,
-    })
+    Ok(staged)
 }
 
 /// Extract a zip, refusing entries that would escape `dest`.
-fn extract_zip(zip_path: &Path, dest: &Path) -> Result<(), String> {
-    let file = File::open(zip_path).map_err(|e| e.to_string())?;
-    let mut archive = zip::ZipArchive::new(file).map_err(|e| format!("invalid package: {e}"))?;
+fn extract_zip(package: impl Read + Seek, dest: &Path) -> Result<(), String> {
+    let mut archive = zip::ZipArchive::new(package).map_err(|e| format!("invalid package: {e}"))?;
     for i in 0..archive.len() {
         let mut entry = archive.by_index(i).map_err(|e| e.to_string())?;
         // `enclosed_name` rejects absolute paths and `..` components.
@@ -374,8 +381,8 @@ fn old_exe_path(exe: &Path) -> PathBuf {
     exe.with_file_name(name)
 }
 
-/// True if the folder holding the running exe is writable (it isn't under
-/// `Program Files` without elevation), i.e. an in-place update can work.
+/// True if the folder holding the running exe is writable without elevation
+/// (it isn't under `Program Files`).
 pub fn can_write_install_dir() -> bool {
     let Some(dir) = std::env::current_exe()
         .ok()
@@ -389,41 +396,199 @@ pub fn can_write_install_dir() -> bool {
     ok
 }
 
-/// Swap the running exe for the staged one. Returns the exe path to launch.
-/// On failure the original exe is restored.
-pub fn install(staged: &Staged) -> std::io::Result<PathBuf> {
-    let exe = std::env::current_exe()?;
-    let dir = exe
-        .parent()
-        .ok_or_else(|| std::io::Error::other("exe has no parent folder"))?
-        .to_path_buf();
-    let old = old_exe_path(&exe);
-    let mut new_name = exe.file_name().unwrap_or_default().to_os_string();
-    new_name.push(".new");
-    let new = exe.with_file_name(new_name);
+/// Install `staged` over the running exe from a background thread, asking
+/// Windows for administrator rights if the folder needs them. Reports
+/// [`Event::Installed`].
+pub fn spawn_install(staged: Staged, tx: Sender<Event>, ctx: egui::Context) {
+    std::thread::Builder::new()
+        .name("update-install".into())
+        .spawn(move || {
+            let result = lock_updates().and_then(|_lock| {
+                if can_write_install_dir() {
+                    let exe = std::env::current_exe().map_err(|e| e.to_string())?;
+                    install_package(&staged.zip, &staged.sha256, &exe)
+                } else {
+                    install_elevated(&staged)
+                }
+            });
+            if let Err(e) = &result {
+                tracing::warn!("Update install failed: {e}");
+            }
+            let _ = tx.send(Event::Installed { staged, result });
+            ctx.request_repaint();
+        })
+        .ok();
+}
 
-    // Copy next to the exe first (the temp dir may be on another volume, and a
-    // same-folder rename is atomic).
-    std::fs::copy(&staged.exe, &new)?;
-    let _ = std::fs::remove_file(&old);
-    if let Err(e) = std::fs::rename(&exe, &old) {
-        let _ = std::fs::remove_file(&new);
-        return Err(e);
+/// Verify the package at `zip_path` and swap the exe inside it for `exe`,
+/// which may be running. On failure the original exe is restored.
+///
+/// The package is read into memory once and both verified and extracted from
+/// there: when elevated, the zip sits in a folder any process of the user can
+/// write to, so it must not be read again after the check.
+fn install_package(zip_path: &Path, sha256: &str, exe: &Path) -> Result<(), String> {
+    let package = std::fs::read(zip_path).map_err(|e| format!("cannot read the update: {e}"))?;
+    if hex(&Sha256::digest(&package)) != sha256 {
+        return Err(CHECKSUM_MISMATCH.into());
     }
-    if let Err(e) = std::fs::rename(&new, &exe) {
+    let dir = exe.parent().ok_or("the program has no parent folder")?;
+    // Extract below the install folder: the rename stays on one volume, and
+    // the new files inherit that folder's permissions.
+    let work = dir.join(".atramentum-update");
+    let _ = std::fs::remove_dir_all(&work);
+    let result = extract_zip(Cursor::new(package), &work).and_then(|()| swap(&work, exe, dir));
+    let _ = std::fs::remove_dir_all(&work);
+    result
+}
+
+/// Move the extracted package in `work` into place.
+fn swap(work: &Path, exe: &Path, dir: &Path) -> Result<(), String> {
+    let new = work.join(EXE_IN_ZIP);
+    if !new.is_file() {
+        return Err(format!("{EXE_IN_ZIP} not found in the package"));
+    }
+    let old = old_exe_path(exe);
+    if let Err(e) = std::fs::remove_file(&old) {
+        if e.kind() != std::io::ErrorKind::NotFound {
+            // Still running: another window was open before the last update.
+            return Err(format!(
+                "cannot replace {} ({e}). Close other Atramentum windows and try again",
+                old.display()
+            ));
+        }
+    }
+    std::fs::rename(exe, &old).map_err(|e| format!("cannot replace the program: {e}"))?;
+    if let Err(e) = std::fs::rename(&new, exe) {
         // Roll back so the user still has a working editor.
-        let _ = std::fs::rename(&old, &exe);
-        let _ = std::fs::remove_file(&new);
-        return Err(e);
+        let _ = std::fs::rename(&old, exe);
+        return Err(format!("cannot replace the program: {e}"));
     }
 
     // Documentation is best effort.
-    if let Some(doc) = &staged.doc_dir {
-        if let Err(e) = copy_dir(doc, &dir.join("Doc")) {
+    let doc = work.join("Doc");
+    if doc.is_dir() {
+        if let Err(e) = copy_dir(&doc, &dir.join("Doc")) {
             tracing::warn!("Could not update Doc folder: {e}");
         }
     }
-    Ok(exe)
+    Ok(())
+}
+
+/// Entry point of the elevated helper (`--apply-update <sha256> <zip>`):
+/// installs the package over this exe and returns the process exit code.
+/// `None` if the arguments don't ask for it.
+pub fn run_apply_update(args: &[std::ffi::OsString]) -> Option<i32> {
+    if args.first()?.to_str()? != APPLY_UPDATE_FLAG {
+        return None;
+    }
+    let (Some(sha), Some(zip)) = (args.get(1).and_then(|s| s.to_str()), args.get(2)) else {
+        return Some(1);
+    };
+    let result = std::env::current_exe()
+        .map_err(|e| e.to_string())
+        .and_then(|exe| install_package(Path::new(zip), sha, &exe));
+    Some(i32::from(result.is_err()))
+}
+
+/// Run this exe elevated to install `staged`. Shows the Windows (UAC) prompt
+/// and blocks until the helper is done.
+#[cfg(windows)]
+fn install_elevated(staged: &Staged) -> Result<(), String> {
+    use std::os::windows::ffi::OsStrExt;
+    use winapi::shared::winerror::ERROR_CANCELLED;
+    use winapi::um::combaseapi::{CoInitializeEx, CoUninitialize};
+    use winapi::um::handleapi::CloseHandle;
+    use winapi::um::objbase::{COINIT_APARTMENTTHREADED, COINIT_DISABLE_OLE1DDE};
+    use winapi::um::processthreadsapi::GetExitCodeProcess;
+    use winapi::um::shellapi::{ShellExecuteExW, SEE_MASK_NOCLOSEPROCESS, SHELLEXECUTEINFOW};
+    use winapi::um::synchapi::WaitForSingleObject;
+    use winapi::um::winbase::INFINITE;
+    use winapi::um::winuser::SW_HIDE;
+
+    fn wide(s: &std::ffi::OsStr) -> Vec<u16> {
+        s.encode_wide().chain(Some(0)).collect()
+    }
+
+    let exe = std::env::current_exe().map_err(|e| e.to_string())?;
+    // Windows paths can't contain quotes, so quoting the path is enough.
+    let mut params = std::ffi::OsString::from(format!("{APPLY_UPDATE_FLAG} {} \"", staged.sha256));
+    params.push(&staged.zip);
+    params.push("\"");
+
+    let verb = wide("runas".as_ref());
+    let file = wide(exe.as_os_str());
+    let params = wide(&params);
+    // SAFETY: the strings outlive the call, the struct is fully initialized,
+    // and the process handle is closed exactly once.
+    unsafe {
+        let com = CoInitializeEx(
+            std::ptr::null_mut(),
+            COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE,
+        );
+        let mut info: SHELLEXECUTEINFOW = std::mem::zeroed();
+        info.cbSize = std::mem::size_of::<SHELLEXECUTEINFOW>() as u32;
+        info.fMask = SEE_MASK_NOCLOSEPROCESS;
+        info.lpVerb = verb.as_ptr();
+        info.lpFile = file.as_ptr();
+        info.lpParameters = params.as_ptr();
+        info.nShow = SW_HIDE;
+        let started = ShellExecuteExW(&mut info) != 0;
+        let error = std::io::Error::last_os_error();
+        if com >= 0 {
+            CoUninitialize();
+        }
+        if !started {
+            return Err(if error.raw_os_error() == Some(ERROR_CANCELLED as i32) {
+                CANCELLED.into()
+            } else {
+                format!("cannot start the installer: {error}")
+            });
+        }
+        if info.hProcess.is_null() {
+            return Err("cannot track the installer".into());
+        }
+        WaitForSingleObject(info.hProcess, INFINITE);
+        let mut code = 1u32;
+        GetExitCodeProcess(info.hProcess, &mut code);
+        CloseHandle(info.hProcess);
+        if code == 0 {
+            Ok(())
+        } else {
+            Err("the program folder could not be updated. \
+                 Close other Atramentum windows and try again"
+                .into())
+        }
+    }
+}
+
+#[cfg(not(windows))]
+fn install_elevated(_staged: &Staged) -> Result<(), String> {
+    Err("Atramentum can't write to its own folder".into())
+}
+
+/// Held while downloading or installing, so that two windows (with "Open
+/// files in the existing window" off) don't work on the same files.
+fn lock_updates() -> Result<File, String> {
+    let dir = staging_dir();
+    std::fs::create_dir_all(&dir).map_err(|e| format!("cannot create {}: {e}", dir.display()))?;
+    let mut options = std::fs::OpenOptions::new();
+    options.write(true).create(true).truncate(false);
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::OpenOptionsExt;
+        options.share_mode(0);
+    }
+    options
+        .open(dir.join("lock"))
+        .map_err(|_| "another Atramentum window is already updating".to_string())
+}
+
+fn staging_dir() -> PathBuf {
+    std::env::temp_dir().join("atramentum-update")
+}
+
+fn hex(bytes: &[u8]) -> String {
+    bytes.iter().map(|b| format!("{b:02x}")).collect()
 }
 
 fn copy_dir(src: &Path, dst: &Path) -> std::io::Result<()> {
@@ -450,13 +615,18 @@ pub fn relaunch(exe: &Path, previous: &semver::Version) -> std::io::Result<()> {
 
 /// Delete the `.old` exe left by a previous update. Right after an update the
 /// old process may still be exiting, so retry for a few seconds in the
-/// background; otherwise the next launch tries again.
-pub fn cleanup_old_exe(retry: bool) {
+/// background; otherwise the next launch tries again. (In a folder that needs
+/// administrator rights it stays until the next update replaces it.)
+pub fn cleanup_old_exe(post_update: bool) {
+    if post_update {
+        // The package isn't needed any more.
+        let _ = std::fs::remove_dir_all(staging_dir());
+    }
     let Ok(exe) = std::env::current_exe() else {
         return;
     };
     let old = old_exe_path(&exe);
-    if !old.exists() || std::fs::remove_file(&old).is_ok() || !retry {
+    if !old.exists() || std::fs::remove_file(&old).is_ok() || !post_update {
         return;
     }
     std::thread::spawn(move || {
@@ -466,8 +636,6 @@ pub fn cleanup_old_exe(retry: bool) {
                 break;
             }
         }
-        // Leftover staging files are not needed after an update either.
-        let _ = std::fs::remove_dir_all(std::env::temp_dir().join("atramentum-update"));
     });
 }
 
@@ -624,7 +792,7 @@ mod tests {
             w.write_all(b"x").unwrap();
             w.finish().unwrap();
         }
-        assert!(extract_zip(&zip_path, &dir.join("out")).is_err());
+        assert!(extract_zip(File::open(&zip_path).unwrap(), &dir.join("out")).is_err());
         assert!(!dir.join("escape.txt").exists());
 
         let ok_path = dir.join("ok.zip");
@@ -637,10 +805,82 @@ mod tests {
             w.write_all(b"# hi").unwrap();
             w.finish().unwrap();
         }
-        extract_zip(&ok_path, &dir.join("ok")).unwrap();
+        extract_zip(File::open(&ok_path).unwrap(), &dir.join("ok")).unwrap();
         assert!(dir.join("ok").join("atramentum.exe").is_file());
         assert!(dir.join("ok").join("Doc").join("readme.md").is_file());
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// Write a release package to `path` and return its digest.
+    fn make_package(path: &Path, exe_name: &str) -> String {
+        let mut w = zip::ZipWriter::new(File::create(path).unwrap());
+        let opts = zip::write::SimpleFileOptions::default();
+        w.start_file(exe_name, opts).unwrap();
+        w.write_all(b"new").unwrap();
+        w.start_file("Doc/readme.md", opts).unwrap();
+        w.write_all(b"new doc").unwrap();
+        w.finish().unwrap();
+        hex(&Sha256::digest(std::fs::read(path).unwrap()))
+    }
+
+    #[test]
+    fn install_swaps_exe_and_docs() {
+        let dir = std::env::temp_dir().join(format!("nr-upd-install-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let app = dir.join("app");
+        std::fs::create_dir_all(&app).unwrap();
+        // The exe may have been renamed by the user.
+        let exe = app.join("editor.exe");
+        std::fs::write(&exe, b"old").unwrap();
+        std::fs::write(app.join("editor.exe.old"), b"older").unwrap();
+        let zip = dir.join("p.zip");
+        let sha = make_package(&zip, EXE_IN_ZIP);
+
+        install_package(&zip, &sha, &exe).unwrap();
+        assert_eq!(std::fs::read(&exe).unwrap(), b"new");
+        assert_eq!(std::fs::read(app.join("editor.exe.old")).unwrap(), b"old");
+        assert_eq!(
+            std::fs::read(app.join("Doc").join("readme.md")).unwrap(),
+            b"new doc"
+        );
+        assert!(!app.join(".atramentum-update").exists());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn install_leaves_exe_alone_on_a_bad_package() {
+        let dir = std::env::temp_dir().join(format!("nr-upd-bad-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let exe = dir.join("atramentum.exe");
+        std::fs::write(&exe, b"old").unwrap();
+        let zip = dir.join("p.zip");
+
+        make_package(&zip, EXE_IN_ZIP);
+        assert!(install_package(&zip, &"0".repeat(64), &exe).is_err());
+        let sha = make_package(&zip, "other.exe");
+        assert!(install_package(&zip, &sha, &exe).is_err());
+
+        assert_eq!(std::fs::read(&exe).unwrap(), b"old");
+        assert!(!old_exe_path(&exe).exists());
+        assert!(!dir.join(".atramentum-update").exists());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn apply_update_needs_its_arguments() {
+        assert_eq!(run_apply_update(&[]), None);
+        assert_eq!(run_apply_update(&["a.txt".into()]), None);
+        assert_eq!(run_apply_update(&[APPLY_UPDATE_FLAG.into()]), Some(1));
+    }
+
+    #[test]
+    fn pending_update() {
+        let cur = v("0.6.0");
+        assert!(is_pending(Some("0.7.0"), &cur));
+        assert!(!is_pending(Some("0.6.0"), &cur));
+        assert!(!is_pending(Some("junk"), &cur));
+        assert!(!is_pending(None, &cur));
     }
 
     /// Hits the real GitHub API: `cargo test -p atramentum -- --ignored`.

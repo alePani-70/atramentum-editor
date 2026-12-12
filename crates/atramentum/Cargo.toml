@@ -61,7 +61,7 @@ walkdir = "2.4"
 ignore = "0.4"
 
 # winapi features required by eframe and runtime check
-winapi = { version = "0.3", features = ["winuser", "windef", "libloaderapi", "synchapi", "handleapi", "winbase", "winnt"] }
+winapi = { version = "0.3", features = ["winuser", "windef", "libloaderapi", "synchapi", "handleapi", "winbase", "winnt", "winerror", "combaseapi", "objbase", "processthreadsapi", "shellapi"] }
 ureq = "2"
 semver = "1"
 serde_json = "1"

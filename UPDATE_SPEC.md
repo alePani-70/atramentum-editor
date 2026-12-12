@@ -4,8 +4,12 @@
 
 ## Goal
 
-The editor checks GitHub for a newer release, tells the user, and — only if they
-confirm — downloads it, swaps the executable and restarts with the session intact.
+The editor keeps itself up to date: it finds, downloads and installs newer GitHub
+releases in the background, and only needs a restart to switch to them. The user can
+opt out of background installs (then it asks first) or of automatic checks.
+
+> Up to v0.6.1 every update needed a confirmation, the swap happened on exit, and an
+> exe in a protected folder (`Program Files`) could only be updated by hand.
 
 ## 1. Source of truth
 
@@ -33,7 +37,7 @@ confirm — downloads it, swaps the executable and restarts with the session int
 
 | Trigger | Behaviour |
 |---|---|
-| Startup | If `settings.update.auto_check` (default **true**) and the last check was more than 24 h ago. Runs 5 s after launch on a background thread. Silent when there is nothing new or on error. |
+| Automatic | If `settings.update.auto_check` (default **true**) and the last check was more than 24 h ago, or `pending_version` is newer than the running version. First 5 s after launch, then re-evaluated hourly. Silent when there is nothing new or on error. With `auto_install` (default **true**) the update is downloaded and installed without asking (§5); otherwise the dialog (§4) opens. |
 | **Help → Check for Updates…** | Always runs. Reports the result even when there is nothing new ("You're on the latest version 0.4.0") or on error. |
 
 New settings in `nr-config::settings` (`UpdateSettings`, `#[serde(default)]` so old
@@ -42,8 +46,10 @@ New settings in `nr-config::settings` (`UpdateSettings`, `#[serde(default)]` so 
 ```rust
 pub struct UpdateSettings {
     pub auto_check: bool,                // default true
+    pub auto_install: bool,              // default true
     pub last_check_unix: u64,            // default 0
     pub skipped_version: Option<String>, // default None
+    pub pending_version: Option<String>, // default None; downloaded, needs elevation
 }
 ```
 
@@ -58,35 +64,35 @@ An egui modal window, "Update available":
 - During the download, show a progress bar (bytes / `size`) and a **Cancel** button.
   The editor stays usable; the modal is non-blocking.
 
-## 5. Update procedure (after "Update now")
+## 5. Update procedure
 
-1. **Download** `browser_download_url` to `%TEMP%\atramentum-update\<version>\`
-   on the worker thread, streaming and reporting progress.
-2. **Verify:** downloaded size == `size`, and SHA-256 matches the `.sha256` asset.
-   On any mismatch, abort and show the error. If the checksum asset is missing,
-   don't install; offer "Open download page" instead.
-3. **Extract** `atramentum.exe` (and `Doc/`) from the zip with the `zip` crate. Reject
-   entries containing `..` or absolute paths.
-4. **Unsaved work:** run the same dirty-tab check as on window close. If the user cancels
-   at this point, keep the downloaded files and stop. Then save the session so tabs reopen.
-5. **Swap.** Windows won't let you overwrite a running exe, but it does let you rename one:
-   - `current_exe()` → rename to `atramentum.exe.old`
-   - move the new exe to the original path (same folder, so it's an atomic rename);
-     if that fails, rename `.old` back (rollback)
-   - replace `Doc/` next to the exe (best effort).
-   - The `self_replace` crate does the same thing and can be used instead of hand-rolled code.
-   *Implementation:* "Restart now" sends a normal window close, so the existing
-   save prompts and session save run; `on_exit` then does steps 5–6. Cancelling a save
-   prompt cancels the restart.
-6. **Restart:** shut down the single-instance server and remove `instance.lock`
-   **before** spawning, then spawn the new exe with `--post-update <old-version>` and exit.
-   Otherwise the new process would forward its files to the old, exiting process.
-7. **Next launch:** if `atramentum.exe.old` exists, delete it (retry silently on
-   the next launch if it's still locked). With `--post-update`, show a toast:
-   "Updated to 0.4.0".
+1. **Download** the zip to `%TEMP%\atramentum-update\<version>\` on a worker thread. A zip
+   already there with the right hash (from an earlier session) is reused. A `lock` file
+   opened without sharing keeps two windows from updating at the same time.
+2. **Verify:** size == `size`, and SHA-256 matches the `.sha256` asset. Without a checksum
+   asset nothing is installed; the dialog offers "Open download page".
+3. **Install** (`install_package`), while the editor keeps running:
+   - read the zip into memory, verify its SHA-256 again, and extract from that same buffer
+     into `.atramentum-update\` in the install folder (rejecting `..` and absolute paths);
+   - rename the running exe to `atramentum.exe.old` (Windows allows renaming, but not
+     overwriting, a running exe) and move the new one into place; roll back on failure;
+   - replace `Doc/` (best effort).
+4. **Restart to update** appears in the menu bar. It sends a normal window close, so the
+   save prompts and session save run; cancelling a prompt cancels the restart. `on_exit`
+   shuts down the single-instance server **before** spawning the new exe with
+   `--post-update=<old-version>`, or the new process would forward to the exiting one.
+   Without a restart, the next normal launch simply runs the new version.
+5. **Next launch:** delete `atramentum.exe.old`. With `--post-update`, show the toast
+   "Updated to X" and delete the staging folder.
 
-**No write access** (e.g. the exe is in `Program Files`): detect it before step 1 by trying
-to create a temp file in the exe's folder, and offer "Open download page" instead.
+**No write access** (probed by creating a file in the exe's folder): step 3 waits until the
+user clicks **Restart to update**, so that the UAC prompt never appears unasked. The version
+is stored in `pending_version`, so it's offered again at every start. The editor then runs
+`atramentum.exe --apply-update <sha256> <zip>` with the `runas` verb and waits for its exit
+code. That helper does only step 3, always on its own exe, and exits before loading any
+settings. The zip is in a user-writable folder, which is why step 3 verifies and extracts
+the same in-memory copy. The new version is started by the original, unelevated process.
+Declining the prompt leaves everything as it was.
 
 ## 6. Implementation notes
 
@@ -94,8 +100,8 @@ to create a temp file in the exe's folder, and offer "Open download page" instea
   `serde_json` is probably already in the tree. Keep `default-features = false` where
   possible to keep the binary small.
 - Threading: `std::thread::spawn` + `mpsc` channel to the app, like `single_instance.rs`.
-  Call `ctx.request_repaint()` on every message. State enum in `app.rs`:
-  `Idle | Checking | Available(Release) | Downloading{done,total} | Ready | Failed(String)`.
+  Call `ctx.request_repaint()` on every message. State enum in `update_dialog.rs`:
+  `Idle | Checking | Available(Release) | Downloading | Ready | Installing | Installed | Failed`.
 - Timeouts: 10 s connect / 30 s read for the API, no total timeout for the download
   (it has progress and Cancel).
 - Privacy: the request carries no user data — only the generic UA and the public repo path.
@@ -116,10 +122,10 @@ to create a temp file in the exe's folder, and offer "Open download page" instea
   checksum parsing, and the zip path-traversal guard.
 - **Manual:** build locally with `version = "0.0.1"`, run from a scratch folder, and confirm
   you get prompt → download → swap → restart → toast, and that `.old` gets cleaned up.
-  Repeat with a read-only folder (fallback path) and with a corrupted `.sha256`
+  Repeat from `C:\Program Files` (UAC prompt: accept and decline) and with a corrupted `.sha256`
   (aborts cleanly).
 
 ## Out of scope
 
-Code signing / Authenticode verification, delta updates, silent background installs,
+Code signing / Authenticode verification, delta updates,
 pre-release channel, rollback UI.

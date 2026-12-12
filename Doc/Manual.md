@@ -426,8 +426,9 @@ Atramentum can update itself from its GitHub releases page
 ### Checking for updates
 
 - **Automatically:** about 5 seconds after start-up, at most once every 24
-  hours.  If nothing new is available, or the check fails (for example, you're
-  offline), nothing is shown.
+  hours (also while the editor stays open).  A new version is downloaded and
+  installed in the background, see below.  If nothing new is available, or
+  something fails (for example, you're offline), nothing is shown.
 - **Manually:** **Help → Check for Updates…** checks immediately.  A
   notification tells you either that you're on the latest version or that the
   check failed (the status bar shows the reason).
@@ -436,62 +437,77 @@ Only stable releases newer than the version you're running are offered.  The
 running version is shown in **Help → About Atramentum**, and by
 `atramentum.exe --version`.
 
+### Background updates
+
+1. The release package is downloaded while you work and verified against the
+   SHA-256 checksum published with the release.
+2. The new version replaces `atramentum.exe` (and the `Doc` folder) in place.
+   The running editor isn't affected.
+3. **Restart to update** appears at the right end of the menu bar.  Click it to
+   switch now, or ignore it: the new version is used the next time you start
+   Atramentum.
+
+Restarting closes the editor the usual way: you are asked to save any unsaved
+changes (choosing **Cancel** there cancels the restart too), your session is
+saved, and your files are reopened in the new version, with a notification such
+as *Updated to 0.7.0 (from 0.6.1)*.
+
+### Program Files and other protected folders
+
+If Atramentum is in a folder that needs administrator rights, such as
+`C:\Program Files`, updates are still downloaded in the background, but Windows
+must ask for your permission to install them.  That happens only when you click
+**Restart to update**.  If you decline, nothing changes and you can click it
+again later, also after restarting the editor.
+
+To update without any prompt, keep Atramentum in a folder you can write to, for
+example `%LOCALAPPDATA%\Programs\Atramentum`.
+
 ### The update dialog
 
-When a newer version is found, the **Software Update** dialog shows the new
-version number and its release notes, with these choices:
+**Help → Check for Updates…** opens the **Software Update** dialog when a newer
+version is available.  Automatic checks open it too if background installation
+is turned off.  It shows the new version number and its release notes, with
+these choices:
 
 | Button | What it does |
 |---|---|
-| **Update now** | Downloads the update in the background (see below) |
+| **Update now** | Downloads and installs the update, then offers **Restart now** |
 | **Later** | Closes the dialog. **Help → Check for Updates…** reopens it |
 | **Skip this version** | Automatic checks won't offer this version again; a newer one will still be offered. A manual check always shows the latest version, even a skipped one |
 | **View on GitHub** | Opens the release page in your browser |
 
-### Downloading and installing
+During the download, a progress bar is shown; **Cancel** stops it and **Hide**
+closes the dialog without stopping it.  If the download is damaged or can't be
+installed, nothing is changed and the dialog shows the error, with **Retry** and
+**Open download page**.
 
-1. **Update now** downloads the release package while you keep working.  A
-   progress bar shows the download; **Cancel** stops it and **Hide** closes the
-   dialog without stopping it.
-2. The download is verified against the SHA-256 checksum published with the
-   release.  If the size or checksum doesn't match, nothing is installed and
-   the dialog shows the error, with **Retry** and **Open download page**.
-3. When it's ready, click **Restart now**.  Atramentum closes the usual way: you
-   are asked to save any unsaved changes (choosing **Cancel** there cancels the
-   restart too), and your session is saved.
-4. The new version replaces `atramentum.exe` in the same folder and starts
-   automatically.  It reopens your files and shows a notification such as
-   *Updated to 0.4.1 (from 0.4.0)*.
+The previous executable is kept as `atramentum.exe.old` and removed at the next
+start (in a protected folder, it stays until the next update replaces it).  If
+replacing the executable fails, the old version is restored, so you're never
+left without a working editor.
 
-Clicking **Later** instead of **Restart now** keeps the downloaded update for
-the rest of the session: reopen the dialog with **Help → Check for Updates…**
-and click **Restart now** when convenient.  If you quit Atramentum without
-restarting from the dialog, the update isn't installed; it's offered (and
-downloaded) again next time.
+If a release has no checksum file, it can't be installed automatically, and the
+dialog offers **Open download page** instead.
 
-During the swap the previous executable is kept as `atramentum.exe.old` and
-removed automatically.  If replacing the executable fails, the old version is
-restored and restarted, so you're never left without a working editor.  You
-can then try again later.
+### Update settings
 
-### When an update can't be installed automatically
+**Settings → Preferences… → Updates** has two options:
 
-If Atramentum can't write to its own folder, for example because it's installed
-under `C:\Program Files` without administrator rights, or a release has no
-checksum file, the dialog offers **Open download page** instead.  Download the
-zip and replace `atramentum.exe` (and the `Doc` folder) by hand.
+- **Check for updates automatically**
+- **Download and install updates in the background** – turn this off to be asked
+  first.
 
-### Turning off automatic checks
-
-Automatic checks are controlled by the `[update]` section of
-`settings.toml` (**Settings → Open Settings Folder**).  Close Atramentum before
-editing the file:
+They are stored in the `[update]` section of `settings.toml` (**Settings → Open
+Settings Folder**).  Close Atramentum before editing the file:
 
 ```toml
 [update]
-auto_check = false        # don't check at start-up (Help menu still works)
+auto_check = false        # don't check automatically (Help menu still works)
+auto_install = false      # ask before downloading and installing
 skipped_version = "0.5.0" # set by "Skip this version"; delete the line to undo
 last_check_unix = 0       # time of the last successful check, managed by the app
+pending_version = "0.7.0" # downloaded, waiting for permission, managed by the app
 ```
 
 ### Privacy

@@ -1,5 +1,9 @@
-//! UI for in-app updates: scheduling checks, the "Update available" dialog,
-//! download progress and the restart hand-off. Logic lives in `updater.rs`.
+//! UI for in-app updates: scheduling checks, the "Software Update" dialog,
+//! the "Restart to update" button and the restart. Logic lives in `updater.rs`.
+//!
+//! Updates found by the automatic check are downloaded and installed quietly
+//! (unless `auto_install` is off); the only thing shown is the button in the
+//! menu bar once a restart is all that's left to do.
 
 use crate::app::{AtramentumApp, ToastKind};
 use crate::updater::{self, Event, Release, Staged};
@@ -12,6 +16,8 @@ use std::time::{Duration, Instant};
 /// Delay before the automatic startup check, so it never competes with
 /// session restore.
 const STARTUP_DELAY: Duration = Duration::from_secs(5);
+/// How often a long-running editor looks whether the daily check is due.
+const RECHECK_INTERVAL: Duration = Duration::from_secs(60 * 60);
 
 pub enum Phase {
     Idle,
@@ -22,7 +28,12 @@ pub enum Phase {
         done: u64,
         total: u64,
     },
+    /// Downloaded, but replacing the exe needs administrator rights, so wait
+    /// for the user to ask for it.
     Ready(Staged),
+    Installing(semver::Version),
+    /// The exe on disk is the new version; only a restart is missing.
+    Installed(semver::Version),
     Failed {
         release: Release,
         error: String,
@@ -32,13 +43,16 @@ pub enum Phase {
 pub struct UpdateState {
     pub phase: Phase,
     pub dialog_open: bool,
-    /// Set by "Restart now": `on_exit` installs this and relaunches.
-    pub restart_with: Option<Staged>,
+    /// Set when restarting into the new version: `on_exit` relaunches.
+    pub restart: bool,
+    /// The current download wasn't started by the user: don't open dialogs.
+    quiet: bool,
+    /// Close and relaunch as soon as the install finishes.
+    restart_when_installed: bool,
     tx: Sender<Event>,
     rx: Receiver<Event>,
     cancel: Arc<AtomicBool>,
-    started_at: Instant,
-    auto_check_done: bool,
+    next_auto_check: Instant,
     can_install: Option<bool>,
     notes_cache: egui_commonmark::CommonMarkCache,
 }
@@ -49,12 +63,13 @@ impl Default for UpdateState {
         Self {
             phase: Phase::Idle,
             dialog_open: false,
-            restart_with: None,
+            restart: false,
+            quiet: false,
+            restart_when_installed: false,
             tx,
             rx,
             cancel: Arc::new(AtomicBool::new(false)),
-            started_at: Instant::now(),
-            auto_check_done: false,
+            next_auto_check: Instant::now() + STARTUP_DELAY,
             can_install: None,
             notes_cache: Default::default(),
         }
@@ -86,7 +101,8 @@ impl AtramentumApp {
         updater::spawn_check(manual, skipped, self.update.tx.clone(), ctx.clone());
     }
 
-    fn start_update_download(&mut self, ctx: &egui::Context, release: Release) {
+    fn start_update_download(&mut self, ctx: &egui::Context, release: Release, quiet: bool) {
+        self.update.quiet = quiet;
         self.update.cancel = Arc::new(AtomicBool::new(false));
         let total = release.zip.as_ref().map_or(0, |z| z.size);
         updater::spawn_download(
@@ -102,30 +118,91 @@ impl AtramentumApp {
         };
     }
 
-    /// Per-frame: schedule the automatic check and drain worker events.
-    pub fn poll_updates(&mut self, ctx: &egui::Context) {
-        if !self.update.auto_check_done {
-            let settings = &self.config.settings.update;
-            if !settings.auto_check
-                || !updater::auto_check_due(settings.last_check_unix, updater::now_unix())
-            {
-                self.update.auto_check_done = true;
-            } else if let Some(wait) = STARTUP_DELAY.checked_sub(self.update.started_at.elapsed()) {
-                ctx.request_repaint_after(wait);
-            } else {
-                self.update.auto_check_done = true;
-                if matches!(self.update.phase, Phase::Idle) {
-                    self.start_update_check(ctx, false);
-                }
-            }
-        }
+    fn start_update_install(&mut self, ctx: &egui::Context, staged: Staged, restart: bool) {
+        self.update.restart_when_installed = restart;
+        self.update.phase = Phase::Installing(staged.release.version.clone());
+        updater::spawn_install(staged, self.update.tx.clone(), ctx.clone());
+    }
 
-        while let Ok(event) = self.update.rx.try_recv() {
-            self.handle_update_event(event);
+    /// Restart into the new version, installing it first if that still needs
+    /// the user's permission.
+    fn restart_to_update(&mut self, ctx: &egui::Context) {
+        match &self.update.phase {
+            Phase::Ready(staged) => {
+                let staged = staged.clone();
+                self.start_update_install(ctx, staged, true);
+            }
+            Phase::Installed(_) => {
+                self.update.restart = true;
+                self.update.dialog_open = false;
+                // Goes through the normal close flow (save prompts, session
+                // save); on_exit relaunches.
+                ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+            }
+            _ => {}
         }
     }
 
-    fn handle_update_event(&mut self, event: Event) {
+    fn can_install_updates_directly(&mut self) -> bool {
+        *self
+            .update
+            .can_install
+            .get_or_insert_with(updater::can_write_install_dir)
+    }
+
+    /// "Restart to update" at the right end of the menu bar, shown while an
+    /// update is waiting for a restart.
+    pub fn update_button(&mut self, ui: &mut egui::Ui) {
+        let (version, hint) = match &self.update.phase {
+            Phase::Ready(staged) => (
+                &staged.release.version,
+                "Windows will ask for permission to update the program folder.",
+            ),
+            Phase::Installed(version) => (
+                version,
+                "Your files will be reopened. Or just keep working: the new \
+                 version is used the next time you start Atramentum.",
+            ),
+            _ => return,
+        };
+        let hint = format!("Atramentum {version} is ready. {hint}");
+        let accent = self.theme_manager.active_theme().accent_color();
+        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+            let text = egui::RichText::new("Restart to update")
+                .color(accent)
+                .strong();
+            if ui.button(text).on_hover_text(hint).clicked() {
+                let ctx = ui.ctx().clone();
+                self.restart_to_update(&ctx);
+            }
+        });
+    }
+
+    /// Per-frame: schedule the automatic check and drain worker events.
+    pub fn poll_updates(&mut self, ctx: &egui::Context) {
+        if self.config.settings.update.auto_check {
+            let now = Instant::now();
+            if now >= self.update.next_auto_check {
+                self.update.next_auto_check = now + RECHECK_INTERVAL;
+                let settings = &self.config.settings.update;
+                let due = updater::auto_check_due(settings.last_check_unix, updater::now_unix())
+                    || updater::is_pending(
+                        settings.pending_version.as_deref(),
+                        &updater::current_version(),
+                    );
+                if due && matches!(self.update.phase, Phase::Idle) {
+                    self.start_update_check(ctx, false);
+                }
+            }
+            ctx.request_repaint_after(self.update.next_auto_check - now);
+        }
+
+        while let Ok(event) = self.update.rx.try_recv() {
+            self.handle_update_event(ctx, event);
+        }
+    }
+
+    fn handle_update_event(&mut self, ctx: &egui::Context, event: Event) {
         match event {
             Event::Checked { manual, result } => {
                 if result.is_ok() {
@@ -133,6 +210,13 @@ impl AtramentumApp {
                     self.config.save();
                 }
                 match result {
+                    Ok(Some(release))
+                        if !manual
+                            && self.config.settings.update.auto_install
+                            && release.installable() =>
+                    {
+                        self.start_update_download(ctx, release, true);
+                    }
                     Ok(Some(release)) => {
                         self.update.phase = Phase::Available(release);
                         self.update.dialog_open = true;
@@ -174,20 +258,71 @@ impl AtramentumApp {
                     return;
                 };
                 match result {
+                    Ok(staged) if self.can_install_updates_directly() => {
+                        self.start_update_install(ctx, staged, false);
+                    }
                     Ok(staged) => {
+                        let version = staged.release.version.to_string();
                         self.update.phase = Phase::Ready(staged);
-                        self.update.dialog_open = true;
+                        if self.config.settings.update.pending_version.as_ref() != Some(&version) {
+                            self.config.settings.update.pending_version = Some(version);
+                            self.config.save();
+                        }
+                        self.announce_update_ready();
                     }
                     Err(e) if e == updater::CANCELLED => {
                         self.update.phase = Phase::Available(release);
                         self.set_status("Update download cancelled");
                     }
+                    Err(error) => self.update_failed(release, error),
+                }
+            }
+            Event::Installed { staged, result } => {
+                let restart = std::mem::take(&mut self.update.restart_when_installed);
+                match result {
+                    Ok(()) => {
+                        self.update.phase = Phase::Installed(staged.release.version);
+                        if restart {
+                            self.restart_to_update(ctx);
+                        } else {
+                            self.announce_update_ready();
+                        }
+                    }
+                    Err(e) if e == updater::CANCELLED => {
+                        self.update.phase = Phase::Ready(staged);
+                        self.update.dialog_open = false;
+                        self.show_toast(
+                            "Update not installed: permission was declined",
+                            ToastKind::Warning,
+                        );
+                    }
                     Err(error) => {
-                        self.update.phase = Phase::Failed { release, error };
-                        self.update.dialog_open = true;
+                        // The user is waiting if they asked for the restart.
+                        self.update.quiet &= !restart;
+                        self.update_failed(staged.release, error);
                     }
                 }
             }
+        }
+    }
+
+    fn announce_update_ready(&mut self) {
+        if self.update.quiet {
+            // The button in the menu bar is enough.
+            self.set_status("Update ready: restart Atramentum to use it");
+        } else {
+            self.update.dialog_open = true;
+        }
+    }
+
+    fn update_failed(&mut self, release: Release, error: String) {
+        if self.update.quiet && !self.update.dialog_open {
+            // Already logged. Back to idle, so a later automatic or manual
+            // check tries again.
+            self.update.phase = Phase::Idle;
+        } else {
+            self.update.phase = Phase::Failed { release, error };
+            self.update.dialog_open = true;
         }
     }
 
@@ -196,10 +331,7 @@ impl AtramentumApp {
         if !self.update.dialog_open {
             return;
         }
-        if self.update.can_install.is_none() {
-            self.update.can_install = Some(updater::can_write_install_dir());
-        }
-        let can_write = self.update.can_install.unwrap_or(false);
+        let can_write = self.can_install_updates_directly();
         let current = updater::current_version();
 
         enum Action {
@@ -239,15 +371,19 @@ impl AtramentumApp {
                                     .show(ui, &mut self.update.notes_cache, &release.notes);
                             });
                     }
-                    let installable = release.installable() && can_write;
+                    let installable = release.installable();
                     if !installable {
                         ui.add_space(8.0);
-                        ui.label(if can_write {
-                            "This release can't be installed automatically. Download it from GitHub."
-                        } else {
-                            "Atramentum can't write to its own folder (e.g. Program Files). \
-                             Download the update from GitHub instead."
-                        });
+                        ui.label(
+                            "This release can't be installed automatically. \
+                             Download it from GitHub.",
+                        );
+                    } else if !can_write {
+                        ui.add_space(8.0);
+                        ui.label(
+                            "Windows will ask for permission before the program \
+                             folder is updated.",
+                        );
                     }
                     ui.add_space(12.0);
                     ui.horizontal(|ui| {
@@ -279,10 +415,11 @@ impl AtramentumApp {
                     } else {
                         0.0
                     };
-                    ui.add(
-                        egui::ProgressBar::new(frac)
-                            .text(format!("{:.1} / {:.1} MB", mb(*done), mb(*total))),
-                    );
+                    ui.add(egui::ProgressBar::new(frac).text(format!(
+                        "{:.1} / {:.1} MB",
+                        mb(*done),
+                        mb(*total)
+                    )));
                     ui.add_space(8.0);
                     ui.horizontal(|ui| {
                         if ui.button("Cancel").clicked() {
@@ -293,18 +430,30 @@ impl AtramentumApp {
                         }
                     });
                 }
-                Phase::Ready(staged) => {
+                Phase::Installing(version) => {
+                    ui.horizontal(|ui| {
+                        ui.spinner();
+                        ui.label(format!("Installing Atramentum {version}..."));
+                    });
+                    if !can_write {
+                        ui.label("Answer the Windows permission prompt to continue.");
+                    }
+                }
+                Phase::Ready(Staged {
+                    release: Release { version, .. },
+                    ..
+                })
+                | Phase::Installed(version) => {
                     ui.label(
-                        egui::RichText::new(format!(
-                            "Atramentum {} is ready to install.",
-                            staged.version
-                        ))
-                        .strong(),
+                        egui::RichText::new(format!("Atramentum {version} is ready.")).strong(),
                     );
                     ui.label(
-                        "The editor will restart and reopen your files. \
-                         You'll be asked to save any unsaved changes first.",
+                        "Restart the editor to use it. Your files will be reopened, \
+                         and you'll be asked to save any unsaved changes first.",
                     );
+                    if matches!(self.update.phase, Phase::Ready(_)) {
+                        ui.label("Windows will ask for permission to update the program folder.");
+                    }
                     ui.add_space(12.0);
                     ui.horizontal(|ui| {
                         if ui.button("Restart now").clicked() {
@@ -345,7 +494,7 @@ impl AtramentumApp {
                     self.update.phase = Phase::Available(release.clone());
                 }
             }
-            Action::Download(release) => self.start_update_download(ctx, release),
+            Action::Download(release) => self.start_update_download(ctx, release, false),
             Action::Skip(version) => {
                 self.config.settings.update.skipped_version = Some(version);
                 self.config.save();
@@ -353,15 +502,7 @@ impl AtramentumApp {
                 self.update.dialog_open = false;
             }
             Action::Cancel => self.update.cancel.store(true, Ordering::Relaxed),
-            Action::Restart => {
-                if let Phase::Ready(staged) = &self.update.phase {
-                    self.update.restart_with = Some(staged.clone());
-                    self.update.dialog_open = false;
-                    // Goes through the normal close flow (save prompts, session
-                    // save); on_exit performs the install and relaunch.
-                    ctx.send_viewport_cmd(egui::ViewportCommand::Close);
-                }
-            }
+            Action::Restart => self.restart_to_update(ctx),
             Action::OpenPage(url) => {
                 ctx.open_url(egui::OpenUrl::new_tab(url));
                 self.update.dialog_open = false;
@@ -369,29 +510,19 @@ impl AtramentumApp {
         }
     }
 
-    /// Called from `on_exit` after the session is saved: install a pending
-    /// update and start the new version.
-    pub fn install_pending_update(&mut self) {
-        let Some(staged) = self.update.restart_with.take() else {
+    /// Called from `on_exit` after the session is saved: start the new version
+    /// if the user asked for a restart.
+    pub fn restart_after_update(&mut self) {
+        if !self.update.restart {
             return;
-        };
+        }
         // Release the single-instance lock *before* starting the new process,
         // or it would forward itself to this exiting instance.
         self.release_instance_server();
-        match updater::install(&staged) {
-            Ok(exe) => {
-                if let Err(e) = updater::relaunch(&exe, &updater::current_version()) {
-                    tracing::error!("Update installed but relaunch failed: {e}");
-                }
-            }
-            Err(e) => {
-                tracing::error!("Installing update failed: {e}");
-                // Restart the current version so the user isn't left with
-                // nothing; the update can be retried from the Help menu.
-                if let Ok(exe) = std::env::current_exe() {
-                    let _ = std::process::Command::new(exe).spawn();
-                }
-            }
+        let result = std::env::current_exe()
+            .and_then(|exe| updater::relaunch(&exe, &updater::current_version()));
+        if let Err(e) = result {
+            tracing::error!("Update installed but relaunch failed: {e}");
         }
     }
 }

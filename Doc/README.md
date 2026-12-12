@@ -29,11 +29,12 @@ added as tabs to that window rather than opening a new one (configurable; see th
 
 ## Updates
 
-Atramentum checks GitHub for new releases by itself, at most once a day, a few seconds after
-it starts. You can also check at any time with **Help → Check for Updates…**. When a newer
-version is available, it shows the release notes and lets you **Update now**, ask again
-**Later**, or **Skip this version**. Updates are downloaded and verified in the background,
-and installed when you click **Restart now**. Your open files are reopened afterwards.
+Atramentum keeps itself up to date. At most once a day, a few seconds after it starts, it
+checks GitHub for a new release, then downloads, verifies and installs it in the background.
+When **Restart to update** appears at the right of the menu bar, click it to switch to the new
+version right away, or keep working and get it the next time you start the editor. If
+Atramentum is in a protected folder such as `Program Files`, Windows asks for permission when
+you click the button. You can also check at any time with **Help → Check for Updates…**.
 
 See **Manual.md → Updates** for details, including how to turn off automatic checks.
 

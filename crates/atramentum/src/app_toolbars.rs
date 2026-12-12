@@ -741,6 +741,31 @@ impl AtramentumApp {
                         );
                     });
 
+                ui.add_space(12.0);
+
+                // Updates section
+                egui::Frame::group(ui.style())
+                    .stroke(egui::Stroke::new(1.0, sep))
+                    .show(ui, |ui| {
+                        ui.label(egui::RichText::new("Updates").strong().size(14.0));
+                        ui.separator();
+                        ui.checkbox(
+                            &mut settings.update.auto_check,
+                            "Check for updates automatically",
+                        );
+                        ui.add_enabled(
+                            settings.update.auto_check,
+                            egui::Checkbox::new(
+                                &mut settings.update.auto_install,
+                                "Download and install updates in the background",
+                            ),
+                        )
+                        .on_hover_text(
+                            "New versions take effect the next time Atramentum \
+                             starts. Turn this off to be asked first.",
+                        );
+                    });
+
                 ui.add_space(16.0);
 
                 ui.horizontal(|ui| {
@@ -757,7 +782,14 @@ impl AtramentumApp {
             });
 
         if should_commit {
+            // An update check may have run while the dialog was open.
+            let update = nr_config::UpdateSettings {
+                auto_check: settings.update.auto_check,
+                auto_install: settings.update.auto_install,
+                ..self.config.settings.update.clone()
+            };
             self.config.settings = settings;
+            self.config.settings.update = update;
             // Persist the theme that was live-previewed.
             self.config.settings.theme.name = self.theme_manager.active_theme().name.clone();
             // Apply editor settings to active document

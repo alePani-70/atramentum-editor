@@ -1052,7 +1052,7 @@ impl AtramentumApp {
                             // Abort any pending quit / close-all operation
                             // (including a restart to install an update).
                             self.quit_pending = false;
-                            self.update.restart_with = None;
+                            self.update.restart = false;
                             self.close_all_pending = false;
                         }
                         if ui.button("Don't Save").clicked() {
@@ -2182,8 +2182,8 @@ impl eframe::App for AtramentumApp {
         // Save configuration on exit
         self.config.save();
 
-        // "Restart now" from the update dialog: swap the exe and relaunch.
-        self.install_pending_update();
+        // Restarting after an update: start the new version.
+        self.restart_after_update();
     }
 }
 
