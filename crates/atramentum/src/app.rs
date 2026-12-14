@@ -1877,16 +1877,10 @@ impl AtramentumApp {
     }
 }
 
-/// Use the platform's native UI and editor fonts when available.
-///
-/// egui 0.24 bundles Ubuntu-Light, a very thin proportional face, and
-/// rasterises glyphs with grayscale antialiasing and a coverage gamma that
-/// thickens strokes. That makes regular-weight UI text look bolder and muddier
-/// than native Windows apps on light themes. Use Segoe UI Semilight when
-/// Windows has it (falling back to regular Segoe UI), and register a real
-/// italic monospace face for comments (Consolas Italic) so they don't need
-/// egui's aliased synthetic shear. Missing font files are not an error: the
-/// families fall back to egui's bundled faces.
+/// Use Visual Studio's UI font (Segoe UI Regular) on Windows and register a
+/// real italic monospace face for comments (Consolas Italic), so comments
+/// don't need egui's aliased synthetic shear. The editor and line numbers
+/// keep Hack. Missing font files fall back to egui's bundled faces.
 fn install_fonts(ctx: &egui::Context) {
     let mut fonts = egui::FontDefinitions::default();
 
@@ -1898,32 +1892,21 @@ fn install_fonts(ctx: &egui::Context) {
             .map(std::path::PathBuf::from)
             .unwrap_or_else(|| std::path::PathBuf::from(r"C:\Windows"))
             .join("Fonts");
-        // Light is the weight that survives egui's 0.55 coverage gamma and
-        // still looks like native Segoe UI Regular; Semilight and Regular
-        // both came out too heavy on the light themes.
-        let mut loaded = "egui default";
-        for (name, file) in [
-            ("segoe_ui_light", "segoeuil.ttf"),
-            ("segoe_ui_semilight", "segoeuisl.ttf"),
-            ("segoe_ui", "segoeui.ttf"),
-        ] {
-            let path = fonts_dir.join(file);
-            if let Ok(bytes) = std::fs::read(&path) {
-                tracing::info!("UI font: {name} ({})", path.display());
+        // Visual Studio uses Segoe UI Regular as its environment font.
+        let path = fonts_dir.join("segoeui.ttf");
+        match std::fs::read(&path) {
+            Ok(bytes) => {
+                tracing::info!("UI font: segoe_ui ({})", path.display());
                 fonts
                     .font_data
-                    .insert(name.to_owned(), egui::FontData::from_owned(bytes));
+                    .insert("segoe_ui".to_owned(), egui::FontData::from_owned(bytes));
                 fonts
                     .families
                     .entry(egui::FontFamily::Proportional)
                     .or_default()
-                    .insert(0, name.to_owned());
-                loaded = name;
-                break;
+                    .insert(0, "segoe_ui".to_owned());
             }
-        }
-        if loaded == "egui default" {
-            tracing::warn!("No Segoe UI font found in {}", fonts_dir.display());
+            Err(_) => tracing::warn!("No Segoe UI font found in {}", fonts_dir.display()),
         }
         if let Ok(bytes) = std::fs::read(fonts_dir.join("consolai.ttf")) {
             tracing::info!("Comment font: Consolas Italic");
@@ -1951,13 +1934,13 @@ fn install_fonts(ctx: &egui::Context) {
 /// Build the egui style for `theme` on top of `base` (fonts, spacing).
 fn themed_style(base: &egui::Style, theme: &nr_theme::Theme) -> egui::Style {
     let mut style = base.clone();
-    // Menus, dialogs and labels were unreadably small on Windows at egui's
-    // default 12.5 px, especially in the light themes. Keep the editor's
-    // own zoom separate; this only sizes the surrounding interface.
+    // Visual Studio's environment font is 9 pt Segoe UI, which is 12 px at
+    // 96 DPI. Keep the editor's own zoom separate; this only sizes the
+    // surrounding interface (menus, dialogs, tabs, labels).
     for text_style in [egui::TextStyle::Body, egui::TextStyle::Button] {
         style
             .text_styles
-            .insert(text_style, egui::FontId::proportional(14.0));
+            .insert(text_style, egui::FontId::proportional(12.0));
     }
     // Start from egui's base palette matching the theme. Only flipping
     // `dark_mode` would keep whatever palette eframe picked from the
@@ -2290,13 +2273,13 @@ mod tests {
     }
 
     #[test]
-    fn interface_text_uses_larger_body_and_button_styles() {
+    fn interface_text_matches_visual_studio_9pt() {
         let base = egui::Style::default();
         let theme = ThemeManager::new().active_theme().clone();
         let style = themed_style(&base, &theme);
         for text_style in [egui::TextStyle::Body, egui::TextStyle::Button] {
             let font = &style.text_styles[&text_style];
-            assert_eq!(font.size, 14.0, "{text_style:?} must be 14 px");
+            assert_eq!(font.size, 12.0, "{text_style:?} must be 12 px (9 pt)");
         }
     }
 

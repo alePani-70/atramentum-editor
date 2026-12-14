@@ -38,13 +38,13 @@ this:
 | Window borders and separators | `separator` |
 
 Corner rounding is fixed (8 px for windows, 6 px for menus and buttons) and
-is the same for every theme. Interface text (menus, dialogs, labels) uses
-14 px Segoe UI Light on Windows when `segoeuil.ttf` is available
-(falling back to Semilight `segoeuisl.ttf`, then regular `segoeui.ttf`),
-then egui's bundled Ubuntu-Light elsewhere; comments use a real italic
-monospace face (Consolas Italic when `consolai.ttf` is present) instead of
-egui's synthetic shear, which scales the glyph quads off the pixel grid and
-looks aliased.
+is the same for every theme. Interface text (menus, dialogs, tabs, labels)
+uses **Segoe UI Regular at 12 px (9 pt)** on Windows when `segoeui.ttf` is
+available — Visual Studio's environment font — and falls back to egui's
+bundled Ubuntu-Light elsewhere. The editor and line numbers keep Hack
+(egui's monospace); comments use a real italic monospace face (Consolas
+Italic when `consolai.ttf` is present) instead of egui's synthetic shear,
+which scales the glyph quads off the pixel grid and looks aliased.
 
 ---
 

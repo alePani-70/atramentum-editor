@@ -162,10 +162,10 @@ impl AtramentumApp {
                     let tab_text = if is_active {
                         egui::RichText::new(&label_text)
                             .color(fg)
-                            .size(14.0)
+                            .size(12.0)
                             .strong()
                     } else {
-                        egui::RichText::new(&label_text).color(fg).size(14.0)
+                        egui::RichText::new(&label_text).color(fg).size(12.0)
                     };
 
                     let show_close = self.config.settings.ui.tab_close_buttons;
