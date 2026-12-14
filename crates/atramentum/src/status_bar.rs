@@ -34,7 +34,7 @@ impl AtramentumApp {
                     let x = ui.cursor().left_top().x;
                     ui.painter().line_segment(
                         [egui::pos2(x, y_top), egui::pos2(x, y_bot)],
-                        egui::Stroke::new(1.0, sep.gamma_multiply(0.6)),
+                        egui::Stroke::new(1.0_f32, sep.gamma_multiply(0.6)),
                     );
                     ui.add_space(8.0);
                 };

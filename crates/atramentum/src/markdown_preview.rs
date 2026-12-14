@@ -90,8 +90,8 @@ impl AtramentumApp {
             // which is the opposite of what a "read mode" needs. Set it
             // explicitly here, scoped to just this preview, without
             // touching apply_theme_style (which every other panel uses).
-            style.visuals.widgets.active.fg_stroke = egui::Stroke::new(1.0, fg_color);
-            style.visuals.widgets.noninteractive.fg_stroke = egui::Stroke::new(1.0, fg_color);
+            style.visuals.widgets.active.fg_stroke = egui::Stroke::new(1.0_f32, fg_color);
+            style.visuals.widgets.noninteractive.fg_stroke = egui::Stroke::new(1.0_f32, fg_color);
 
             let text_styles = &mut style.text_styles;
             text_styles.insert(

@@ -300,10 +300,11 @@ fn load_user_themes(theme_manager: &mut ThemeManager, config_dir: &std::path::Pa
 impl AtramentumApp {
     /// Create a new application instance
     pub fn new(
-        _cc: &eframe::CreationContext<'_>,
+        cc: &eframe::CreationContext<'_>,
         initial_files: Vec<PathBuf>,
         instance_server: Option<crate::single_instance::InstanceServer>,
     ) -> Self {
+        install_fonts(&cc.egui_ctx);
         let mut theme_manager = ThemeManager::new();
         let mut config = ConfigManager::new();
         load_user_themes(&mut theme_manager, config.config_dir());
@@ -359,7 +360,7 @@ impl AtramentumApp {
             markdown_preview_visible: false,
             markdown_cache: egui_commonmark::CommonMarkCache::default(),
             markdown_norm_cache: None,
-            icons: Some(Icons::load_embedded(&_cc.egui_ctx)),
+            icons: Some(Icons::load_embedded(&cc.egui_ctx)),
             opened_folder: None,
             folder_entries: HashMap::new(),
             expanded_folders: HashSet::new(),
@@ -1876,9 +1877,72 @@ impl AtramentumApp {
     }
 }
 
+/// Use Visual Studio's UI font (Segoe UI Regular) on Windows and register a
+/// real italic monospace face for comments (Consolas Italic), so comments
+/// don't need egui's aliased synthetic shear. The editor and line numbers
+/// keep Hack. Missing font files fall back to egui's bundled faces.
+fn install_fonts(ctx: &egui::Context) {
+    let mut fonts = egui::FontDefinitions::default();
+
+    #[cfg(target_os = "windows")]
+    {
+        // %WINDIR% is C:\Windows on almost every install, but honour the
+        // environment variable in case Windows lives on another drive.
+        let fonts_dir = std::env::var_os("WINDIR")
+            .map(std::path::PathBuf::from)
+            .unwrap_or_else(|| std::path::PathBuf::from(r"C:\Windows"))
+            .join("Fonts");
+        // Visual Studio uses Segoe UI Regular as its environment font.
+        let path = fonts_dir.join("segoeui.ttf");
+        match std::fs::read(&path) {
+            Ok(bytes) => {
+                tracing::info!("UI font: segoe_ui ({})", path.display());
+                fonts
+                    .font_data
+                    .insert("segoe_ui".to_owned(), egui::FontData::from_owned(bytes));
+                fonts
+                    .families
+                    .entry(egui::FontFamily::Proportional)
+                    .or_default()
+                    .insert(0, "segoe_ui".to_owned());
+            }
+            Err(_) => tracing::warn!("No Segoe UI font found in {}", fonts_dir.display()),
+        }
+        if let Ok(bytes) = std::fs::read(fonts_dir.join("consolai.ttf")) {
+            tracing::info!("Comment font: Consolas Italic");
+            fonts.font_data.insert(
+                "comment_italic".to_owned(),
+                egui::FontData::from_owned(bytes),
+            );
+        }
+    }
+
+    // Keep the family registered on every platform so `FontId` never points
+    // at a missing family; Hack (the monospace fallback) makes comments
+    // upright rather than synthesised when no italic face is installed.
+    let mut comment_fonts = vec!["Hack".to_owned()];
+    if fonts.font_data.contains_key("comment_italic") {
+        comment_fonts.insert(0, "comment_italic".to_owned());
+    }
+    fonts.families.insert(
+        egui::FontFamily::Name(crate::syntax_highlighter::COMMENT_FONT_FAMILY.into()),
+        comment_fonts,
+    );
+    ctx.set_fonts(fonts);
+}
+
 /// Build the egui style for `theme` on top of `base` (fonts, spacing).
 fn themed_style(base: &egui::Style, theme: &nr_theme::Theme) -> egui::Style {
     let mut style = base.clone();
+    // Visual Studio's environment font is 9 pt Segoe UI, but 12 px read
+    // too small in egui; 13 px is the readable step between 9 and 10 pt.
+    // Keep the editor's own zoom separate; this only sizes the surrounding
+    // interface (menus, dialogs, tabs, labels).
+    for text_style in [egui::TextStyle::Body, egui::TextStyle::Button] {
+        style
+            .text_styles
+            .insert(text_style, egui::FontId::proportional(13.0));
+    }
     // Start from egui's base palette matching the theme. Only flipping
     // `dark_mode` would keep whatever palette eframe picked from the
     // Windows light/dark setting, so with Windows in light mode a dark
@@ -1918,8 +1982,8 @@ fn themed_style(base: &egui::Style, theme: &nr_theme::Theme) -> egui::Style {
     // Egui's defaults here are subtle (1px focus outline, thin text caret) —
     // bump both so a focused field (e.g. the find/replace bar) is obviously
     // focused and obviously has a typing cursor in it.
-    style.visuals.selection.stroke = egui::Stroke::new(2.0, theme.accent_color());
-    style.visuals.text_cursor = egui::Stroke::new(2.5, theme.accent_color());
+    style.visuals.selection.stroke = egui::Stroke::new(2.0_f32, theme.accent_color());
+    style.visuals.text_cursor = egui::Stroke::new(2.5_f32, theme.accent_color());
 
     // Widget styling: buttons get their own fill (clearly distinguishable
     // from the dialog/panel background by shade, not just by borders),
@@ -1946,7 +2010,7 @@ fn themed_style(base: &egui::Style, theme: &nr_theme::Theme) -> egui::Style {
     // Rounded corners for a modern feel
     style.visuals.window_rounding = egui::Rounding::same(8.0);
     style.visuals.menu_rounding = egui::Rounding::same(6.0);
-    style.visuals.window_stroke = egui::Stroke::new(1.0, theme.separator_color());
+    style.visuals.window_stroke = egui::Stroke::new(1.0_f32, theme.separator_color());
     style.visuals.widgets.inactive.rounding = egui::Rounding::same(6.0);
     style.visuals.widgets.hovered.rounding = egui::Rounding::same(6.0);
     style.visuals.widgets.active.rounding = egui::Rounding::same(6.0);
@@ -1963,7 +2027,7 @@ impl AtramentumApp {
         egui::Frame::none()
             .fill(theme.panel_bg_color())
             .inner_margin(egui::Margin::same(6.0))
-            .stroke(egui::Stroke::new(1.0, theme.separator_color()))
+            .stroke(egui::Stroke::new(1.0_f32, theme.separator_color()))
     }
 
     /// Build a frame for the status bar with its dedicated background color
@@ -1972,7 +2036,7 @@ impl AtramentumApp {
         egui::Frame::none()
             .fill(theme.status_bar_bg_color())
             .inner_margin(egui::Margin::symmetric(8.0, 4.0))
-            .stroke(egui::Stroke::new(1.0, theme.status_bar_border_color()))
+            .stroke(egui::Stroke::new(1.0_f32, theme.status_bar_border_color()))
     }
 
     /// Build a frame for the toolbar with the panel background
@@ -1981,7 +2045,7 @@ impl AtramentumApp {
         egui::Frame::none()
             .fill(theme.panel_bg_color())
             .inner_margin(egui::Margin::symmetric(6.0, 4.0))
-            .stroke(egui::Stroke::new(1.0, theme.toolbar_border_color()))
+            .stroke(egui::Stroke::new(1.0_f32, theme.toolbar_border_color()))
     }
 
     /// Build a frame for the tab bar with a clear bottom border
@@ -1990,7 +2054,7 @@ impl AtramentumApp {
         egui::Frame::none()
             .fill(theme.ui_bg_color())
             .inner_margin(egui::Margin::same(0.0))
-            .stroke(egui::Stroke::new(1.0, theme.tab_border_color()))
+            .stroke(egui::Stroke::new(1.0_f32, theme.tab_border_color()))
     }
 }
 
@@ -2207,6 +2271,17 @@ mod tests {
         }
         let (x, y) = (lum(a), lum(b));
         (x.max(y) + 0.05) / (x.min(y) + 0.05)
+    }
+
+    #[test]
+    fn interface_text_is_13_px() {
+        let base = egui::Style::default();
+        let theme = ThemeManager::new().active_theme().clone();
+        let style = themed_style(&base, &theme);
+        for text_style in [egui::TextStyle::Body, egui::TextStyle::Button] {
+            let font = &style.text_styles[&text_style];
+            assert_eq!(font.size, 13.0, "{text_style:?} must be 13 px");
+        }
     }
 
     #[test]

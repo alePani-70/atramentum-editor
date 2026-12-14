@@ -175,7 +175,7 @@ impl AtramentumApp {
                     // fields' dark input background.
                     let blink_on = (ui.input(|i| i.time) % 1.0) < 0.5;
                     ui.style_mut().visuals.text_cursor = egui::Stroke::new(
-                        2.5,
+                        2.5_f32,
                         if blink_on {
                             egui::Color32::WHITE
                         } else {
@@ -403,7 +403,7 @@ impl AtramentumApp {
                         .desired_width(412.0)
                         .hint_text("Search text...");
                     let query_response = egui::Frame::none()
-                        .stroke(egui::Stroke::new(1.0, sep))
+                        .stroke(egui::Stroke::new(1.0_f32, sep))
                         .inner_margin(egui::Margin::same(2.0))
                         .show(ui, |ui| ui.add(query_edit))
                         .inner;
@@ -423,7 +423,7 @@ impl AtramentumApp {
                             .desired_width(360.0)
                             .hint_text("Directory to search...");
                         egui::Frame::none()
-                            .stroke(egui::Stroke::new(1.0, sep))
+                            .stroke(egui::Stroke::new(1.0_f32, sep))
                             .inner_margin(egui::Margin::same(2.0))
                             .show(ui, |ui| ui.add(dir_edit));
                         if ui
@@ -478,7 +478,7 @@ impl AtramentumApp {
                             "Default: source & text files. Add more: ini,gxp,... or * for all",
                         );
                     let _ext_response = egui::Frame::none()
-                        .stroke(egui::Stroke::new(1.0, sep))
+                        .stroke(egui::Stroke::new(1.0_f32, sep))
                         .inner_margin(egui::Margin::same(2.0))
                         .show(ui, |ui| ui.add(ext_edit))
                         .inner;
@@ -512,7 +512,7 @@ impl AtramentumApp {
                                 egui::Button::new(
                                     egui::RichText::new("Search").size(font_size).color(accent),
                                 )
-                                .stroke(egui::Stroke::new(1.0, accent)),
+                                .stroke(egui::Stroke::new(1.0_f32, accent)),
                             )
                             .clicked()
                         {
@@ -652,7 +652,7 @@ impl AtramentumApp {
 
                 // Indentation section
                 egui::Frame::group(ui.style())
-                    .stroke(egui::Stroke::new(1.0, sep))
+                    .stroke(egui::Stroke::new(1.0_f32, sep))
                     .show(ui, |ui| {
                         ui.label(egui::RichText::new("Indentation").strong().size(14.0));
                         ui.separator();
@@ -672,7 +672,7 @@ impl AtramentumApp {
 
                 // Font section
                 egui::Frame::group(ui.style())
-                    .stroke(egui::Stroke::new(1.0, sep))
+                    .stroke(egui::Stroke::new(1.0_f32, sep))
                     .show(ui, |ui| {
                         ui.label(egui::RichText::new("Font").strong().size(14.0));
                         ui.separator();
@@ -690,7 +690,7 @@ impl AtramentumApp {
 
                 // Theme section
                 egui::Frame::group(ui.style())
-                    .stroke(egui::Stroke::new(1.0, sep))
+                    .stroke(egui::Stroke::new(1.0_f32, sep))
                     .show(ui, |ui| {
                         ui.label(egui::RichText::new("Theme").strong().size(14.0));
                         ui.separator();
@@ -726,7 +726,7 @@ impl AtramentumApp {
 
                 // Window section
                 egui::Frame::group(ui.style())
-                    .stroke(egui::Stroke::new(1.0, sep))
+                    .stroke(egui::Stroke::new(1.0_f32, sep))
                     .show(ui, |ui| {
                         ui.label(egui::RichText::new("Window").strong().size(14.0));
                         ui.separator();
@@ -745,7 +745,7 @@ impl AtramentumApp {
 
                 // Updates section
                 egui::Frame::group(ui.style())
-                    .stroke(egui::Stroke::new(1.0, sep))
+                    .stroke(egui::Stroke::new(1.0_f32, sep))
                     .show(ui, |ui| {
                         ui.label(egui::RichText::new("Updates").strong().size(14.0));
                         ui.separator();

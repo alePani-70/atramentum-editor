@@ -41,7 +41,7 @@ impl AtramentumApp {
                         egui::Button::new(text)
                             .fill(bg)
                             .stroke(egui::Stroke::new(
-                                1.0,
+                                1.0_f32,
                                 if is_active {
                                     accent
                                 } else {
@@ -91,7 +91,7 @@ impl AtramentumApp {
         let sep_rect = ui.available_rect_before_wrap();
         ui.painter().line_segment(
             [sep_rect.left_top(), sep_rect.right_top()],
-            egui::Stroke::new(1.0, sep),
+            egui::Stroke::new(1.0_f32, sep),
         );
         ui.add_space(4.0);
 
@@ -244,7 +244,7 @@ impl AtramentumApp {
                                         row_rect.left_bottom() - egui::vec2(0.0, 1.0),
                                         row_rect.right_bottom() - egui::vec2(0.0, 1.0),
                                     ],
-                                    egui::Stroke::new(1.0, sep.gamma_multiply(0.3)),
+                                    egui::Stroke::new(1.0_f32, sep.gamma_multiply(0.3)),
                                 );
                             }
                         }
@@ -256,7 +256,7 @@ impl AtramentumApp {
                             ui.available_rect_before_wrap().left_top(),
                             ui.available_rect_before_wrap().right_top(),
                         ],
-                        egui::Stroke::new(1.0, sep),
+                        egui::Stroke::new(1.0_f32, sep),
                     );
                     ui.add_space(8.0);
                 }
@@ -362,7 +362,7 @@ impl AtramentumApp {
                                 row_rect.left_bottom() - egui::vec2(0.0, 1.0),
                                 row_rect.right_bottom() - egui::vec2(0.0, 1.0),
                             ],
-                            egui::Stroke::new(1.0, sep.gamma_multiply(0.5)),
+                            egui::Stroke::new(1.0_f32, sep.gamma_multiply(0.5)),
                         );
                     }
                 }
@@ -399,7 +399,7 @@ impl AtramentumApp {
                 ui.available_rect_before_wrap().left_top(),
                 ui.available_rect_before_wrap().right_top(),
             ],
-            egui::Stroke::new(1.0, sep),
+            egui::Stroke::new(1.0_f32, sep),
         );
         ui.add_space(8.0);
 
@@ -612,7 +612,7 @@ impl AtramentumApp {
                     ui.available_rect_before_wrap().left_top(),
                     ui.available_rect_before_wrap().right_top(),
                 ],
-                egui::Stroke::new(1.0, sep),
+                egui::Stroke::new(1.0_f32, sep),
             );
             ui.add_space(8.0);
 

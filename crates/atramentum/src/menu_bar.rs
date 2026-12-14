@@ -17,15 +17,24 @@ impl AtramentumApp {
                     // File Menu
                     ui.menu_button("File", |ui| {
                         ui.set_min_width(240.0);
-                        if ui.button("New        Ctrl+N").clicked() {
+                        if ui
+                            .add(egui::Button::new("New").shortcut_text("Ctrl+N"))
+                            .clicked()
+                        {
                             self.new_document();
                             ui.close_menu();
                         }
-                        if ui.button("Open...    Ctrl+O").clicked() {
+                        if ui
+                            .add(egui::Button::new("Open...").shortcut_text("Ctrl+O"))
+                            .clicked()
+                        {
                             self.open_file();
                             ui.close_menu();
                         }
-                        if ui.button("Open Folder...   Ctrl+Shift+O").clicked() {
+                        if ui
+                            .add(egui::Button::new("Open Folder...").shortcut_text("Ctrl+Shift+O"))
+                            .clicked()
+                        {
                             self.open_folder_dialog();
                             ui.close_menu();
                         }
@@ -33,7 +42,7 @@ impl AtramentumApp {
                         if ui
                             .add_enabled(
                                 self.active_doc.is_some(),
-                                egui::Button::new("Save       Ctrl+S"),
+                                egui::Button::new("Save").shortcut_text("Ctrl+S"),
                             )
                             .clicked()
                         {
@@ -43,7 +52,7 @@ impl AtramentumApp {
                         if ui
                             .add_enabled(
                                 self.active_doc.is_some(),
-                                egui::Button::new("Save As... Ctrl+Shift+S"),
+                                egui::Button::new("Save As...").shortcut_text("Ctrl+Shift+S"),
                             )
                             .clicked()
                         {
@@ -61,7 +70,7 @@ impl AtramentumApp {
                         if ui
                             .add_enabled(
                                 self.active_doc.is_some(),
-                                egui::Button::new("Close      Ctrl+W"),
+                                egui::Button::new("Close").shortcut_text("Ctrl+W"),
                             )
                             .clicked()
                         {
@@ -118,7 +127,10 @@ impl AtramentumApp {
                         }
 
                         ui.separator();
-                        if ui.button("Exit       Alt+F4").clicked() {
+                        if ui
+                            .add(egui::Button::new("Exit").shortcut_text("Alt+F4"))
+                            .clicked()
+                        {
                             ctx.send_viewport_cmd(egui::ViewportCommand::Close);
                             ui.close_menu();
                         }
@@ -140,7 +152,10 @@ impl AtramentumApp {
                                 .map_or(false, |t| !t.is_empty());
 
                         if ui
-                            .add_enabled(can_undo, egui::Button::new("Undo       Ctrl+Z"))
+                            .add_enabled(
+                                can_undo,
+                                egui::Button::new("Undo").shortcut_text("Ctrl+Z"),
+                            )
                             .clicked()
                         {
                             if let Some(id) = self.active_doc {
@@ -151,7 +166,10 @@ impl AtramentumApp {
                             ui.close_menu();
                         }
                         if ui
-                            .add_enabled(can_redo, egui::Button::new("Redo       Ctrl+Y"))
+                            .add_enabled(
+                                can_redo,
+                                egui::Button::new("Redo").shortcut_text("Ctrl+Y"),
+                            )
                             .clicked()
                         {
                             if let Some(id) = self.active_doc {
@@ -163,21 +181,30 @@ impl AtramentumApp {
                         }
                         ui.separator();
                         if ui
-                            .add_enabled(has_selection, egui::Button::new("Cut        Ctrl+X"))
+                            .add_enabled(
+                                has_selection,
+                                egui::Button::new("Cut").shortcut_text("Ctrl+X"),
+                            )
                             .clicked()
                         {
                             self.cut();
                             ui.close_menu();
                         }
                         if ui
-                            .add_enabled(has_selection, egui::Button::new("Copy       Ctrl+C"))
+                            .add_enabled(
+                                has_selection,
+                                egui::Button::new("Copy").shortcut_text("Ctrl+C"),
+                            )
                             .clicked()
                         {
                             self.copy();
                             ui.close_menu();
                         }
                         if ui
-                            .add_enabled(has_clipboard, egui::Button::new("Paste      Ctrl+V"))
+                            .add_enabled(
+                                has_clipboard,
+                                egui::Button::new("Paste").shortcut_text("Ctrl+V"),
+                            )
                             .clicked()
                         {
                             self.paste();
@@ -196,7 +223,10 @@ impl AtramentumApp {
                         }
                         ui.separator();
                         if ui
-                            .add_enabled(has_doc, egui::Button::new("Format Document  Alt+Shift+F"))
+                            .add_enabled(
+                                has_doc,
+                                egui::Button::new("Format Document").shortcut_text("Alt+Shift+F"),
+                            )
                             .clicked()
                         {
                             self.format_document();
@@ -204,7 +234,10 @@ impl AtramentumApp {
                         }
                         ui.separator();
                         if ui
-                            .add_enabled(has_doc, egui::Button::new("Select All Ctrl+A"))
+                            .add_enabled(
+                                has_doc,
+                                egui::Button::new("Select All").shortcut_text("Ctrl+A"),
+                            )
                             .clicked()
                         {
                             self.select_all();
@@ -214,23 +247,38 @@ impl AtramentumApp {
 
                     // Search Menu
                     ui.menu_button("Search", |ui| {
-                        if ui.button("Find...       Ctrl+F").clicked() {
+                        if ui
+                            .add(egui::Button::new("Find...").shortcut_text("Ctrl+F"))
+                            .clicked()
+                        {
                             self.show_find_bar();
                             ui.close_menu();
                         }
-                        if ui.button("Find Next     F3").clicked() {
+                        if ui
+                            .add(egui::Button::new("Find Next").shortcut_text("F3"))
+                            .clicked()
+                        {
                             self.find_next();
                             ui.close_menu();
                         }
-                        if ui.button("Find Previous Shift+F3").clicked() {
+                        if ui
+                            .add(egui::Button::new("Find Previous").shortcut_text("Shift+F3"))
+                            .clicked()
+                        {
                             self.find_previous();
                             ui.close_menu();
                         }
-                        if ui.button("Replace...    Ctrl+H").clicked() {
+                        if ui
+                            .add(egui::Button::new("Replace...").shortcut_text("Ctrl+H"))
+                            .clicked()
+                        {
                             self.show_find_bar();
                             ui.close_menu();
                         }
-                        if ui.button("Go To...      Ctrl+G").clicked() {
+                        if ui
+                            .add(egui::Button::new("Go To...").shortcut_text("Ctrl+G"))
+                            .clicked()
+                        {
                             self.goto_line_visible = true;
                             ui.close_menu();
                         }
@@ -238,11 +286,26 @@ impl AtramentumApp {
 
                     // View Menu
                     ui.menu_button("View", |ui| {
-                        let toggle = |ui: &mut egui::Ui, label: &str, checked: &mut bool| -> bool {
+                        ui.set_min_width(220.0);
+                        let toggle = |ui: &mut egui::Ui,
+                                      label: &str,
+                                      shortcut: Option<&str>,
+                                      checked: &mut bool|
+                         -> bool {
                             let response = ui
                                 .horizontal(|ui| {
                                     ui.add_space(4.0);
-                                    ui.checkbox(checked, label).clicked()
+                                    let clicked = ui.checkbox(checked, label).clicked();
+                                    if let Some(shortcut) = shortcut {
+                                        ui.with_layout(
+                                            egui::Layout::right_to_left(egui::Align::Center),
+                                            |ui| {
+                                                ui.add_space(8.0);
+                                                ui.label(egui::RichText::new(shortcut).weak());
+                                            },
+                                        );
+                                    }
+                                    clicked
                                 })
                                 .inner;
                             if response {
@@ -253,12 +316,13 @@ impl AtramentumApp {
 
                         toggle(
                             ui,
-                            "Sidebar               Ctrl+Shift+L",
+                            "Sidebar",
+                            Some("Ctrl+Shift+L"),
                             &mut self.sidebar_visible,
                         );
-                        toggle(ui, "Toolbar", &mut self.toolbar_visible);
-                        toggle(ui, "Status Bar", &mut self.show_status_bar);
-                        if toggle(ui, "Word Wrap", &mut self.word_wrap) {
+                        toggle(ui, "Toolbar", None, &mut self.toolbar_visible);
+                        toggle(ui, "Status Bar", None, &mut self.show_status_bar);
+                        if toggle(ui, "Word Wrap", None, &mut self.word_wrap) {
                             self.config.settings.editor.word_wrap = if self.word_wrap {
                                 "word".to_string()
                             } else {
@@ -266,7 +330,7 @@ impl AtramentumApp {
                             };
                             self.config.save();
                         }
-                        toggle(ui, "Line Numbers", &mut self.show_line_numbers);
+                        toggle(ui, "Line Numbers", None, &mut self.show_line_numbers);
 
                         ui.separator();
                         let is_markdown = self
@@ -275,26 +339,39 @@ impl AtramentumApp {
                             == Some("markdown");
                         // Show the *configured* chord rather than a hardcoded
                         // one — the user may have rebound TogglePreview.
-                        let preview_label = self
+                        let preview_shortcut = self
                             .config
                             .keybindings
                             .chord_for_action(nr_config::Action::TogglePreview)
-                            .map(|chord| format!("Markdown Preview      {chord}"))
-                            .unwrap_or_else(|| "Markdown Preview".to_string());
+                            .map(|chord| chord.to_string());
                         ui.add_enabled_ui(is_markdown, |ui| {
-                            toggle(ui, &preview_label, &mut self.markdown_preview_visible);
+                            toggle(
+                                ui,
+                                "Markdown Preview",
+                                preview_shortcut.as_deref(),
+                                &mut self.markdown_preview_visible,
+                            );
                         });
 
                         ui.separator();
-                        if ui.button("Zoom In               Ctrl++").clicked() {
+                        if ui
+                            .add(egui::Button::new("Zoom In").shortcut_text("Ctrl++"))
+                            .clicked()
+                        {
                             self.font_size = (self.font_size + 1.0).min(72.0);
                             ui.close_menu();
                         }
-                        if ui.button("Zoom Out              Ctrl+-").clicked() {
+                        if ui
+                            .add(egui::Button::new("Zoom Out").shortcut_text("Ctrl+-"))
+                            .clicked()
+                        {
                             self.font_size = (self.font_size - 1.0).max(6.0);
                             ui.close_menu();
                         }
-                        if ui.button("Reset Zoom            Ctrl+0").clicked() {
+                        if ui
+                            .add(egui::Button::new("Reset Zoom").shortcut_text("Ctrl+0"))
+                            .clicked()
+                        {
                             self.font_size = self.config.settings.editor.font_size;
                             ui.close_menu();
                         }
