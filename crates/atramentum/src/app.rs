@@ -1934,13 +1934,14 @@ fn install_fonts(ctx: &egui::Context) {
 /// Build the egui style for `theme` on top of `base` (fonts, spacing).
 fn themed_style(base: &egui::Style, theme: &nr_theme::Theme) -> egui::Style {
     let mut style = base.clone();
-    // Visual Studio's environment font is 9 pt Segoe UI, which is 12 px at
-    // 96 DPI. Keep the editor's own zoom separate; this only sizes the
-    // surrounding interface (menus, dialogs, tabs, labels).
+    // Visual Studio's environment font is 9 pt Segoe UI, but 12 px read
+    // too small in egui; 13 px is the readable step between 9 and 10 pt.
+    // Keep the editor's own zoom separate; this only sizes the surrounding
+    // interface (menus, dialogs, tabs, labels).
     for text_style in [egui::TextStyle::Body, egui::TextStyle::Button] {
         style
             .text_styles
-            .insert(text_style, egui::FontId::proportional(12.0));
+            .insert(text_style, egui::FontId::proportional(13.0));
     }
     // Start from egui's base palette matching the theme. Only flipping
     // `dark_mode` would keep whatever palette eframe picked from the
@@ -2273,13 +2274,13 @@ mod tests {
     }
 
     #[test]
-    fn interface_text_matches_visual_studio_9pt() {
+    fn interface_text_is_13_px() {
         let base = egui::Style::default();
         let theme = ThemeManager::new().active_theme().clone();
         let style = themed_style(&base, &theme);
         for text_style in [egui::TextStyle::Body, egui::TextStyle::Button] {
             let font = &style.text_styles[&text_style];
-            assert_eq!(font.size, 12.0, "{text_style:?} must be 12 px (9 pt)");
+            assert_eq!(font.size, 13.0, "{text_style:?} must be 13 px");
         }
     }
 

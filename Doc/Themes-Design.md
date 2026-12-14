@@ -39,8 +39,9 @@ this:
 
 Corner rounding is fixed (8 px for windows, 6 px for menus and buttons) and
 is the same for every theme. Interface text (menus, dialogs, tabs, labels)
-uses **Segoe UI Regular at 12 px (9 pt)** on Windows when `segoeui.ttf` is
-available — Visual Studio's environment font — and falls back to egui's
+uses **Segoe UI Regular at 13 px** on Windows when `segoeui.ttf` is
+available — Visual Studio's environment font (9 pt), bumped one pixel
+because 12 px read too small in egui — and falls back to egui's
 bundled Ubuntu-Light elsewhere. The editor and line numbers keep Hack
 (egui's monospace); comments use a real italic monospace face (Consolas
 Italic when `consolai.ttf` is present) instead of egui's synthetic shear,
