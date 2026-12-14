@@ -38,7 +38,11 @@ this:
 | Window borders and separators | `separator` |
 
 Corner rounding is fixed (8 px for windows, 6 px for menus and buttons) and
-is the same for every theme.
+is the same for every theme. Interface text (menus, dialogs, labels) uses
+14 px Segoe UI on Windows when `segoeui.ttf` is available, falling back to
+egui's bundled Ubuntu-Light elsewhere; comments in the editor are drawn in
+italic (an oblique shear) so they separate from plain code even at similar
+luminance.
 
 ---
 
@@ -83,6 +87,9 @@ These apply to every theme, built-in or custom.
    - the editor caret reaches 3:1 on the background and the current line
    - every syntax colour except *deprecated* reaches 4.5:1 on the background
      and the current line
+   - the six syntax colours the tokenizer actually emits (keyword, comment,
+     string, number, type, function) and the plain text colour are at least
+     ΔE 24 apart from each other, so no two token kinds read as the same colour
    - selection, in one of two styles:
      - **Strong fill with `selection_fg`:** the fill reaches 3:1 against
        the background and the current line, and selected text reaches 4.5:1
@@ -123,14 +130,14 @@ in a familiar way:
 ### Dark themes
 
 **Kraken's Nap** *(default)*: deep navy (`#0e1c26`) with sea-green keywords
-(`#4fd1a5`), sky-blue strings and pale mint function names. It is the
+(`#4fd1a5`), amber strings, coral numbers and lavender function names. It is the
 default because it is calm, high-contrast (13.8:1 text) and every syntax
 colour stays above 5.5:1 even on the current line. It is the most evenly
 readable theme.
 
 **Midnight Oil**: a port of the classic VS Code "Dark+" palette: charcoal
-`#1e1e1e`, pink-purple keywords, peach strings and pale yellow function
-names. It is kept close to the original for familiarity: the status bar
+`#1e1e1e`, pink-purple keywords, peach strings, amber numbers and pale yellow
+function names. It is kept close to the original for familiarity: the status bar
 keeps the classic `#007acc` blue, while the interactive accent is a brighter
 `#409bd9`, and comments are lifted slightly so they stay readable on the
 current line.
@@ -155,14 +162,14 @@ long, relaxed sessions rather than bright rooms.
 tomato keywords, olive-green strings and a mustard accent. The keywords were
 lightened so control flow stays visible on the current line.
 
-**Fireside Slippers**: warm brown-black with caramel keywords, sage strings
-and a teal number colour as a cool landmark. It is muted by design; its
+**Fireside Slippers**: warm brown-black with caramel keywords, sage strings,
+a teal number colour and dusty-pink function names as cool landmarks. It is muted by design; its
 olive comments were lifted so they survive the brown line highlight.
 
-**Moss & Mischief**: olive-black (`#1b1d15`) with moss-green keywords, sand
-strings and a brass accent. Types use a lighter lichen tone (`#c4ce97`) so
-they are told apart from the moss-green keywords by lightness as well as
-hue.
+**Moss & Mischief**: olive-black (`#1b1d15`) with moss-green keywords, gold
+strings, terracotta numbers, sage-teal types (`#4f9f8a`), sky-blue function
+names and a brass accent. The forest palette spreads across more of the hue
+circle so no two tokens share a shade.
 
 **Ember Latte**: smouldering dark brown (`#1c0f0b`) with coral-red keywords,
 apricot strings and butter-yellow function names. The status bar is
@@ -177,7 +184,7 @@ the Inferno name.
   and maroon tabs and buttons.
 - **Two-step heat scale:** keywords are red-orange (`#ff5c38`), types and the
   accent are flame orange (`#ff8c1a`), strings are molten yellow (`#ffd23f`)
-  and function names are pale gold. Hotter colours mark structure, and
+  and function names are pistachio green. Hotter colours mark structure, and
   brighter yellows mark content. Numbers are a light peach (`#ffd0a0`), so
   they don't blur into the orange types.
 - **Cursor:** yellow, so it can never be confused with the red background.
@@ -225,14 +232,15 @@ background; the inks are rich enough to stay readable on the blue current
 line.
 
 **Bubblegum Breeze**: pink-white (`#fdf0f4`) with soft blue keywords, rose
-strings and sage function names. Baby blue stays as a large-area fill (the
+strings, amber function names and violet numbers. Baby blue stays as a large-area fill (the
 status bar), but every syntax colour was given more depth and the
 interactive accent is a denim blue (`#406b92`). The selection is a clear
 blue (`#3568a8`) with white selected text (5.7:1). Earlier versions had
 2.3:1 comments and a nearly invisible text-field caret.
 
 **Parrot Party**: mint-green paper (`#e8f7e6`) with **blue body text**
-(`#0057e6`), burnt-orange keywords, emerald strings and ochre numbers. It is
+(`#0057e6`), burnt-orange keywords, emerald strings, magenta types and brown
+numbers. It is
 meant to be loud and playful, but its inks are now deep enough to read:
 macros use aubergine (`#784678`) to separate them from the orange keywords.
 The selection is a deep, saturated green (`#1d7044`) with white selected
@@ -266,23 +274,23 @@ fill against the background or the current line, whichever is closer.
 | Theme | Kind | Text | Comments | Lowest syntax | Selection | Selected text | Accent | Meets 4.5:1? |
 |---|---|---|---|---|---|---|---|---|
 | Kraken's Nap | dark | 13.8 | 7.1 | 5.5 (error) | 3.1 | 4.9 | 7.9 | ✅ |
-| Midnight Oil | dark | 11.2 | 5.8 | 4.6 (string regex) | 3.0 | 4.5 | 5.5 | ✅ |
+| Midnight Oil | dark | 11.2 | 5.6 | 4.6 (string regex) | 3.0 | 4.5 | 5.5 | ✅ |
 | Octopus Ink | dark | 16.0 | 6.2 | 5.2 (error) | 3.0 | 4.8 | 7.5 | ✅ |
-| Shrinking Violet | dark | 11.3 | 5.8 | 4.9 (comment) | 3.1 | 4.6 | 8.1 | ✅ |
-| Moonlit Lagoon | dark | 5.2 | 5.5 | 4.5 (variable) | 3.0 | 4.9 | 5.3 | ✅ |
+| Shrinking Violet | dark | 11.3 | 5.4 | 4.6 (comment) | 3.1 | 4.6 | 8.1 | ✅ |
+| Moonlit Lagoon | dark | 5.2 | 5.6 | 4.5 (operator) | 3.0 | 4.9 | 5.3 | ✅ |
 | Burnt Toast | dark | 10.7 | 5.3 | 4.7 (comment) | 3.0 | 4.8 | 8.7 | ✅ |
 | Fireside Slippers | dark | 11.2 | 5.6 | 4.6 (error) | 3.0 | 4.8 | 5.7 | ✅ |
 | Moss & Mischief | dark | 12.4 | 6.6 | 4.5 (error) | 3.0 | 4.9 | 7.5 | ✅ |
 | Ember Latte | dark | 14.8 | 6.9 | 5.0 (string regex) | 3.0 | 5.7 | 7.2 | ✅ |
 | Dragon's Breath | dark | 16.3 | 5.8 | 5.4 (comment) | 3.0 | 5.0 | 8.2 | ✅ |
 | Firefly Dusk | dark | 16.4 | 6.7 | 5.8 (escape) | 3.0 | 5.0 | 7.6 | ✅ |
-| Clotted Cream | light | 8.9 | 5.7 | 4.5 (error) | 3.1 | 5.4 | 5.3 | ✅ |
+| Clotted Cream | light | 8.9 | 7.9 | 4.5 (error) | 3.1 | 5.4 | 5.3 | ✅ |
 | Grandpa's Spreadsheet | light | 16.7 | 5.1 | 4.5 (comment) | 1.3 | syntax colours (≥ 3.4) | 5.2 | ✅ |
-| Sandcastle Siesta | light | 5.4 | 5.3 | 4.5 (escape) | 5.0 | 6.0 | 5.1 | ✅ |
-| Grandma's Kitchen | light | 10.2 | 5.3 | 4.8 (comment) | 3.4 | 4.9 | 5.6 | ✅ |
+| Sandcastle Siesta | light | 5.4 | 5.0 | 4.5 (comment) | 5.0 | 6.0 | 5.1 | ✅ |
+| Grandma's Kitchen | light | 10.2 | 5.8 | 4.8 (function) | 3.4 | 4.9 | 5.6 | ✅ |
 | Unicorn Nap | light | 9.8 | 5.5 | 4.7 (operator) | 3.1 | 5.4 | 5.1 | ✅ |
-| Bubblegum Breeze | light | 11.1 | 5.4 | 4.6 (escape) | 4.6 | 5.7 | 5.1 | ✅ |
-| Parrot Party | light | 5.4 | 5.3 | 4.6 (function) | 5.0 | 6.1 | 5.4 | ✅ |
+| Bubblegum Breeze | light | 11.1 | 6.0 | 4.6 (number) | 4.6 | 5.7 | 5.1 | ✅ |
+| Parrot Party | light | 5.4 | 5.9 | 4.6 (function) | 5.0 | 6.1 | 5.4 | ✅ |
 | Orange Panic | light | 16.0 | 5.6 | 2.1 (type) | 2.0 | 7.5 | 2.6 | ❌ (by design) |
 
 **Reading the table:**
@@ -333,22 +341,22 @@ dash under "Selected text" means selected text keeps its syntax colours.
 
 | Theme | Keyword | String | Function | Type | Number | Comment |
 |---|---|---|---|---|---|---|
-| Kraken's Nap | `#4fd1a5` | `#8ecdf0` | `#a3e8c0` | `#56b6de` | `#5ee8d0` | `#7fb0a5` |
-| Midnight Oil | `#c586c0` | `#ce9178` | `#dcdcaa` | `#4ec9b0` | `#b5cea8` | `#79a366` |
-| Octopus Ink | `#ff7b72` | `#a5d6ff` | `#d2a8ff` | `#ffa657` | `#79c0ff` | `#8b949e` |
-| Shrinking Violet | `#cba6f7` | `#a6e3a1` | `#89b4fa` | `#f38ba8` | `#fab387` | `#9399b2` |
-| Moonlit Lagoon | `#95a621` | `#44aca4` | `#5da3d6` | `#bf9821` | `#e879b1` | `#8ea0a6` |
+| Kraken's Nap | `#4fd1a5` | `#e6c07b` | `#c4b5f4` | `#56b6de` | `#ef8f72` | `#7fb0a5` |
+| Midnight Oil | `#c586c0` | `#ce9178` | `#dcdcaa` | `#4ec9b0` | `#f2a33a` | `#6ba36f` |
+| Octopus Ink | `#ff7b72` | `#a5d6ff` | `#d2a8ff` | `#ffa657` | `#56d4dd` | `#8b949e` |
+| Shrinking Violet | `#cba6f7` | `#a6e3a1` | `#89b4fa` | `#f38ba8` | `#fab387` | `#8f94a8` |
+| Moonlit Lagoon | `#95a621` | `#44aca4` | `#5da3d6` | `#bf9821` | `#e879b1` | `#a595d6` |
 | Burnt Toast | `#fc7160` | `#b8bb26` | `#8ec07c` | `#fabd2f` | `#d3869b` | `#a89984` |
-| Fireside Slippers | `#c4885a` | `#a8c686` | `#e0c888` | `#d4b8a8` | `#7ec4cf` | `#8a987c` |
-| Moss & Mischief | `#93bd68` | `#d8bc7a` | `#e8d9a4` | `#c4ce97` | `#d19a66` | `#98a67e` |
+| Fireside Slippers | `#c4885a` | `#a8c686` | `#f0b0c0` | `#b8a6e0` | `#7ec4cf` | `#8a987c` |
+| Moss & Mischief | `#93bd68` | `#e5c07b` | `#8ecdf0` | `#4f9f8a` | `#e07a5f` | `#98a67e` |
 | Ember Latte | `#ff5a5a` | `#ffa94d` | `#f7e394` | `#ff7b8f` | `#ffd93d` | `#c09575` |
-| Dragon's Breath | `#ff5c38` | `#ffd23f` | `#ffe58a` | `#ff8c1a` | `#ffd0a0` | `#c47a70` |
+| Dragon's Breath | `#ff5c38` | `#ffd23f` | `#b8d98a` | `#ff8c1a` | `#ffd0a0` | `#c47a70` |
 | Firefly Dusk | `#f078b8` | `#4ad9a5` | `#56b4e9` | `#ffc857` | `#ff8c61` | `#a99db3` |
-| Clotted Cream | `#4a4a9e` | `#9a4a3a` | `#706227` | `#286b6b` | `#296f52` | `#4f6a41` |
-| Grandpa's Spreadsheet | `#0000ff` | `#a31515` | `#1e1e1e` | `#227189` | `#1e1e1e` | `#008000` |
-| Sandcastle Siesta | `#5e6b00` | `#1c726a` | `#1f6aa5` | `#7e6300` | `#ba2872` | `#59696c` |
-| Grandma's Kitchen | `#9d0006` | `#6a650c` | `#3b6d4e` | `#88590f` | `#8f3f71` | `#6d6157` |
-| Unicorn Nap | `#8548a1` | `#9c4b3a` | `#316e39` | `#2a6b68` | `#7a5f12` | `#48657e` |
-| Bubblegum Breeze | `#40668f` | `#86546a` | `#3e6d4e` | `#336d66` | `#685a9c` | `#4d6b52` |
-| Parrot Party | `#a14e00` | `#227348` | `#0066cc` | `#0a7450` | `#835f08` | `#4b6d43` |
+| Clotted Cream | `#4a4a9e` | `#9a4a3a` | `#706227` | `#286b6b` | `#1f5f8f` | `#335624` |
+| Grandpa's Spreadsheet | `#0000ff` | `#a31515` | `#7a3e9d` | `#227189` | `#8a4500` | `#008000` |
+| Sandcastle Siesta | `#5e6b00` | `#0d756a` | `#1f6aa5` | `#8a5a00` | `#ba2872` | `#7a5f8f` |
+| Grandma's Kitchen | `#9d0006` | `#6a650c` | `#3b6d4e` | `#1f6a85` | `#a03a5a` | `#6f4f8f` |
+| Unicorn Nap | `#8548a1` | `#9c4b3a` | `#316e39` | `#2a6b68` | `#7a5f12` | `#7a5a4a` |
+| Bubblegum Breeze | `#40668f` | `#86546a` | `#8c5a14` | `#336d66` | `#8a4f9c` | `#5d5f2f` |
+| Parrot Party | `#a14e00` | `#227348` | `#0066cc` | `#9c1f8a` | `#7a5a00` | `#6a5a50` |
 | Orange Panic | `#d94e8f` | `#1e9e6a` | `#2589bd` | `#e69f00` | `#ff7a2f` | `#6e655f` |

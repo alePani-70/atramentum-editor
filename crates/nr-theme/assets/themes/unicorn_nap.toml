@@ -49,7 +49,7 @@ match_bracket_bg = "#c0dcec"
 highlight_word_bg = "#c8e0f0"
 
 [syntax]
-comment = "#48657e"
+comment = "#7a5a4a"
 comment_doc = "#48657e"
 keyword = "#8548a1"
 keyword_control = "#8548a1"

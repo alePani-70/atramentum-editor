@@ -130,6 +130,10 @@ impl SyntaxHighlighter {
                 egui::TextFormat {
                     font_id: font_id.clone(),
                     color: self.color_for(token.token_type),
+                    // Comments are italic (an oblique shear in egui), not a
+                    // separate weight; this separates them from plain text
+                    // even when the palette puts both near 4.5:1 contrast.
+                    italics: token.token_type == "comment",
                     ..Default::default()
                 },
             );
@@ -1521,6 +1525,25 @@ mod tests {
         }
         // C# continues to work via its own id.
         assert!(h.try_match_keyword("namespace", "c#").is_some());
+    }
+
+    #[test]
+    fn comments_are_italic_and_other_tokens_are_upright() {
+        let h = highlighter();
+        let job = h.layout_job("let x = 1; // note", Some("rust"), 15.0);
+        let section_for = |needle: &str| {
+            let byte = job.text.find(needle).expect("token in layout job");
+            job.sections
+                .iter()
+                .find(|s| s.byte_range.contains(&byte))
+                .expect("section for token")
+        };
+        assert!(
+            section_for("// note").format.italics,
+            "comments must be italic"
+        );
+        assert!(!section_for("let").format.italics, "keywords stay upright");
+        assert!(!section_for("x").format.italics, "plain text stays upright");
     }
 
     #[test]

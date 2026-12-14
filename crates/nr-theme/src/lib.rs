@@ -160,10 +160,70 @@ mod tests {
         (x.max(y) + 0.05) / (x.min(y) + 0.05)
     }
 
+    /// Perceptual distance (CIE76 ΔE) between two opaque colors: 0 = identical,
+    /// roughly 2.3 = just noticeable, < 24 = easy to confuse as syntax colors.
+    fn delta_e(a: ecolor::Color32, b: ecolor::Color32) -> f32 {
+        fn lab(c: ecolor::Color32) -> (f32, f32, f32) {
+            let lin = |v: u8| {
+                let v = v as f32 / 255.0;
+                if v <= 0.04045 {
+                    v / 12.92
+                } else {
+                    ((v + 0.055) / 1.055).powf(2.4)
+                }
+            };
+            let (r, g, b) = (lin(c.r()), lin(c.g()), lin(c.b()));
+            let x = (r * 0.4124 + g * 0.3576 + b * 0.1805) / 0.95047;
+            let y = r * 0.2126 + g * 0.7152 + b * 0.0722;
+            let z = (r * 0.0193 + g * 0.1192 + b * 0.9505) / 1.08883;
+            let f = |t: f32| {
+                if t > 0.008856 {
+                    t.powf(1.0 / 3.0)
+                } else {
+                    7.787 * t + 16.0 / 116.0
+                }
+            };
+            let (x, y, z) = (f(x), f(y), f(z));
+            (116.0 * y - 16.0, 500.0 * (x - y), 200.0 * (y - z))
+        }
+        let (la, aa, ba) = lab(a);
+        let (lb, ab, bb) = lab(b);
+        ((la - lb).powi(2) + (aa - ab).powi(2) + (ba - bb).powi(2)).sqrt()
+    }
+
     /// Orange Panic keeps its palette exactly as designed (see
     /// Doc/Themes-Design.md), so it is exempt from the syntax and
     /// selection checks below.
     const PALETTE_EXEMPT: &str = "Orange Panic";
+
+    /// The tokenizer emits only these six syntax token colors; a difference
+    /// below ΔE 24 makes one token look like another at editor size, even when
+    /// each color passes the contrast check on its own. Plain text is included
+    /// so comments cannot drift into the code color again.
+    #[test]
+    fn emitted_syntax_colors_are_distinguishable() {
+        const EMITTED: [&str; 6] = ["keyword", "comment", "string", "number", "type", "function"];
+        let tm = ThemeManager::new();
+        for name in tm.list_themes() {
+            let t = tm.get_theme(name).unwrap();
+            let mut colors: Vec<(&str, ecolor::Color32)> =
+                EMITTED.iter().map(|k| (*k, t.syntax_color(k))).collect();
+            colors.push(("text", t.editor_fg_color()));
+            for i in 0..colors.len() {
+                for j in (i + 1)..colors.len() {
+                    let d = delta_e(colors[i].1, colors[j].1);
+                    assert!(
+                        d >= 24.0,
+                        "{}: {} and {} are too close to tell apart (ΔE {:.1} < 24)",
+                        t.name,
+                        colors[i].0,
+                        colors[j].0,
+                        d
+                    );
+                }
+            }
+        }
+    }
 
     #[test]
     fn syntax_colors_readable_on_paper_and_current_line() {

@@ -300,10 +300,11 @@ fn load_user_themes(theme_manager: &mut ThemeManager, config_dir: &std::path::Pa
 impl AtramentumApp {
     /// Create a new application instance
     pub fn new(
-        _cc: &eframe::CreationContext<'_>,
+        cc: &eframe::CreationContext<'_>,
         initial_files: Vec<PathBuf>,
         instance_server: Option<crate::single_instance::InstanceServer>,
     ) -> Self {
+        install_fonts(&cc.egui_ctx);
         let mut theme_manager = ThemeManager::new();
         let mut config = ConfigManager::new();
         load_user_themes(&mut theme_manager, config.config_dir());
@@ -359,7 +360,7 @@ impl AtramentumApp {
             markdown_preview_visible: false,
             markdown_cache: egui_commonmark::CommonMarkCache::default(),
             markdown_norm_cache: None,
-            icons: Some(Icons::load_embedded(&_cc.egui_ctx)),
+            icons: Some(Icons::load_embedded(&cc.egui_ctx)),
             opened_folder: None,
             folder_entries: HashMap::new(),
             expanded_folders: HashSet::new(),
@@ -1876,9 +1877,45 @@ impl AtramentumApp {
     }
 }
 
+/// Use the platform's native UI font when available.
+///
+/// egui 0.24 bundles Ubuntu-Light as its proportional face: a very thin
+/// 12.5 px font drawn with grayscale antialiasing and no ClearType. On light
+/// themes dark strokes look weak and blurry next to native Windows apps.
+/// Segoe UI (regular weight) is installed on every Windows machine, so load
+/// it at runtime instead of redistributing a font; on other platforms keep
+/// egui's defaults. A missing font is not an error.
+fn install_fonts(ctx: &egui::Context) {
+    #[cfg(target_os = "windows")]
+    {
+        let mut fonts = egui::FontDefinitions::default();
+        if let Ok(bytes) = std::fs::read(r"C:\Windows\Fonts\segoeui.ttf") {
+            fonts
+                .font_data
+                .insert("segoe_ui".to_owned(), egui::FontData::from_owned(bytes));
+            fonts
+                .families
+                .entry(egui::FontFamily::Proportional)
+                .or_default()
+                .insert(0, "segoe_ui".to_owned());
+        }
+        ctx.set_fonts(fonts);
+    }
+    #[cfg(not(target_os = "windows"))]
+    let _ = ctx;
+}
+
 /// Build the egui style for `theme` on top of `base` (fonts, spacing).
 fn themed_style(base: &egui::Style, theme: &nr_theme::Theme) -> egui::Style {
     let mut style = base.clone();
+    // Menus, dialogs and labels were unreadably small on Windows at egui's
+    // default 12.5 px, especially in the light themes. Keep the editor's
+    // own zoom separate; this only sizes the surrounding interface.
+    for text_style in [egui::TextStyle::Body, egui::TextStyle::Button] {
+        style
+            .text_styles
+            .insert(text_style, egui::FontId::proportional(14.0));
+    }
     // Start from egui's base palette matching the theme. Only flipping
     // `dark_mode` would keep whatever palette eframe picked from the
     // Windows light/dark setting, so with Windows in light mode a dark
@@ -2207,6 +2244,17 @@ mod tests {
         }
         let (x, y) = (lum(a), lum(b));
         (x.max(y) + 0.05) / (x.min(y) + 0.05)
+    }
+
+    #[test]
+    fn interface_text_uses_larger_body_and_button_styles() {
+        let base = egui::Style::default();
+        let theme = ThemeManager::new().active_theme().clone();
+        let style = themed_style(&base, &theme);
+        for text_style in [egui::TextStyle::Body, egui::TextStyle::Button] {
+            let font = &style.text_styles[&text_style];
+            assert_eq!(font.size, 14.0, "{text_style:?} must be 14 px");
+        }
     }
 
     #[test]
