@@ -205,8 +205,9 @@ companion to Orange Panic and uses the same hue family.
 ### Light themes
 
 **Clotted Cream**: warm cream paper (`#faf7f0`) with indigo keywords,
-brick-red strings, teal types, olive function names and plum comments, so
-the green/teal family no longer doubles as the comment colour. The tan (`#c4a882`) stays on
+brick-red strings, teal types, olive function names and light-blue
+comments (`#266896`) with berry numbers (`#8a3f5f`), so the green/teal
+family no longer doubles as the comment colour. The tan (`#c4a882`) stays on
 the status bar, while the interactive accent is a darker bronze
 (`#7f613d`) so the caret in text fields is easy to see.
 
@@ -230,13 +231,13 @@ accent. Its accents were darkened so the warm line tint doesn't wash them
 out.
 
 **Unicorn Nap**: pale sky-blue (`#e8f4fd`) with orchid keywords, rust
-strings and leaf-green function names. The pastel character comes from the
-background; the inks are rich enough to stay readable on the blue current
-line.
+strings, leaf-green function names and berry comments (`#8a3f6a`) that echo
+the pink toolbar buttons. The pastel character comes from the background;
+the inks are rich enough to stay readable on the blue current line.
 
 **Bubblegum Breeze**: pink-white (`#fdf0f4`) with violet keywords, rose
-strings, blue types, rust numbers and amber function names; the olive
-comment is the only green left in the palette. Baby blue stays as a large-area fill (the
+strings, blue types, rust numbers and amber function names; comments are
+the same sage green (`#3e6d4e`) as the toolbar buttons. Baby blue stays as a large-area fill (the
 status bar), but every syntax colour was given more depth and the
 interactive accent is a denim blue (`#406b92`). The selection is a clear
 blue (`#3568a8`) with white selected text (5.7:1). Earlier versions had
@@ -288,12 +289,12 @@ fill against the background or the current line, whichever is closer.
 | Ember Latte | dark | 14.8 | 6.9 | 5.0 (string regex) | 3.0 | 5.7 | 7.2 | ✅ |
 | Dragon's Breath | dark | 16.3 | 5.8 | 5.4 (comment) | 3.0 | 5.0 | 8.2 | ✅ |
 | Firefly Dusk | dark | 16.4 | 6.7 | 5.8 (escape) | 3.0 | 5.0 | 7.6 | ✅ |
-| Clotted Cream | light | 8.9 | 6.5 | 4.5 (error) | 3.1 | 5.4 | 5.3 | ✅ |
+| Clotted Cream | light | 8.9 | 5.6 | 4.5 (error) | 3.1 | 5.4 | 5.3 | ✅ |
 | Grandpa's Spreadsheet | light | 16.7 | 5.1 | 4.5 (comment) | 1.3 | syntax colours (≥ 3.4) | 5.2 | ✅ |
 | Sandcastle Siesta | light | 5.4 | 5.0 | 4.5 (comment) | 5.0 | 6.0 | 5.1 | ✅ |
 | Grandma's Kitchen | light | 10.2 | 5.8 | 4.8 (function) | 3.4 | 4.9 | 5.6 | ✅ |
-| Unicorn Nap | light | 9.8 | 5.5 | 4.7 (operator) | 3.1 | 5.4 | 5.1 | ✅ |
-| Bubblegum Breeze | light | 11.1 | 6.0 | 4.6 (error) | 4.6 | 5.7 | 5.1 | ✅ |
+| Unicorn Nap | light | 9.8 | 6.3 | 4.7 (operator) | 3.1 | 5.4 | 5.1 | ✅ |
+| Bubblegum Breeze | light | 11.1 | 5.4 | 4.6 (error) | 4.6 | 5.7 | 5.1 | ✅ |
 | Parrot Party | light | 5.4 | 5.9 | 4.6 (function) | 5.0 | 6.1 | 5.4 | ✅ |
 | Orange Panic | light | 16.0 | 5.6 | 2.1 (type) | 2.0 | 7.5 | 2.6 | ❌ (by design) |
 
@@ -356,11 +357,11 @@ dash under "Selected text" means selected text keeps its syntax colours.
 | Ember Latte | `#ff5a5a` | `#ffa94d` | `#f7e394` | `#ff7b8f` | `#ffd93d` | `#c09575` |
 | Dragon's Breath | `#ff5c38` | `#ffd23f` | `#b8d98a` | `#ff8c1a` | `#ffd0a0` | `#c47a70` |
 | Firefly Dusk | `#f078b8` | `#4ad9a5` | `#56b4e9` | `#ffc857` | `#ff8c61` | `#a99db3` |
-| Clotted Cream | `#4a4a9e` | `#9a4a3a` | `#706227` | `#286b6b` | `#1f5f8f` | `#6b4f7a` |
+| Clotted Cream | `#4a4a9e` | `#9a4a3a` | `#706227` | `#286b6b` | `#8a3f5f` | `#266896` |
 | Grandpa's Spreadsheet | `#0000ff` | `#a31515` | `#7a3e9d` | `#227189` | `#8a4500` | `#008000` |
 | Sandcastle Siesta | `#5e6b00` | `#0d756a` | `#1f6aa5` | `#8a5a00` | `#ba2872` | `#7a5f8f` |
 | Grandma's Kitchen | `#9d0006` | `#6a650c` | `#3b6d4e` | `#1f6a85` | `#a03a5a` | `#6f4f8f` |
-| Unicorn Nap | `#8548a1` | `#9c4b3a` | `#316e39` | `#2a6b68` | `#7a5f12` | `#7a5a4a` |
-| Bubblegum Breeze | `#5a3f8f` | `#86546a` | `#8c5a14` | `#1f5f8f` | `#a13f3f` | `#5d5f2f` |
+| Unicorn Nap | `#8548a1` | `#9c4b3a` | `#316e39` | `#2a6b68` | `#7a5f12` | `#8a3f6a` |
+| Bubblegum Breeze | `#5a3f8f` | `#86546a` | `#8c5a14` | `#1f5f8f` | `#a13f3f` | `#3e6d4e` |
 | Parrot Party | `#a14e00` | `#227348` | `#0066cc` | `#9c1f8a` | `#7a5a00` | `#6a5a50` |
 | Orange Panic | `#d94e8f` | `#1e9e6a` | `#2589bd` | `#e69f00` | `#ff7a2f` | `#6e655f` |

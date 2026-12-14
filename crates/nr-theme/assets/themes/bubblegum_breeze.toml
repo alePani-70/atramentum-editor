@@ -49,8 +49,8 @@ match_bracket_bg = "#d9ecda"
 highlight_word_bg = "#e8f3e9"
 
 [syntax]
-comment = "#5d5f2f"
-comment_doc = "#4d6b52"
+comment = "#3e6d4e"
+comment_doc = "#3e6d4e"
 keyword = "#5a3f8f"
 keyword_control = "#40668f"
 keyword_operator = "#40668f"
