@@ -10,6 +10,11 @@ use std::cell::RefCell;
 use std::collections::HashMap;
 use std::rc::Rc;
 
+/// Font family registered by `install_fonts` for comment text. It points at
+/// Consolas Italic when Windows provides `consolai.ttf`, so comments are
+/// truly italic instead of egui's synthetic shear (which aliases badly).
+pub const COMMENT_FONT_FAMILY: &str = "comment";
+
 /// Token types emitted by the tokenizer (used to precompute theme colors).
 const TOKEN_TYPES: [&str; 9] = [
     "text",
@@ -119,6 +124,10 @@ impl SyntaxHighlighter {
     ) -> egui::text::LayoutJob {
         let tokens = self.tokens_for(line, language);
         let font_id = egui::FontId::monospace(font_size);
+        let comment_font = egui::FontId::new(
+            font_size,
+            egui::FontFamily::Name(COMMENT_FONT_FAMILY.into()),
+        );
 
         let mut job = egui::text::LayoutJob::default();
         job.wrap.max_width = f32::INFINITY;
@@ -128,12 +137,15 @@ impl SyntaxHighlighter {
                 &token.text,
                 0.0,
                 egui::TextFormat {
-                    font_id: font_id.clone(),
+                    // Comments use a real italic face (Consolas Italic on
+                    // Windows). The 0.24 renderer's synthetic `italics` shear
+                    // moves vertices off the glyph grid and looks aliased.
+                    font_id: if token.token_type == "comment" {
+                        comment_font.clone()
+                    } else {
+                        font_id.clone()
+                    },
                     color: self.color_for(token.token_type),
-                    // Comments are italic (an oblique shear in egui), not a
-                    // separate weight; this separates them from plain text
-                    // even when the palette puts both near 4.5:1 contrast.
-                    italics: token.token_type == "comment",
                     ..Default::default()
                 },
             );
@@ -1528,7 +1540,7 @@ mod tests {
     }
 
     #[test]
-    fn comments_are_italic_and_other_tokens_are_upright() {
+    fn comments_use_the_italic_font_family_and_others_stay_monospace() {
         let h = highlighter();
         let job = h.layout_job("let x = 1; // note", Some("rust"), 15.0);
         let section_for = |needle: &str| {
@@ -1538,12 +1550,24 @@ mod tests {
                 .find(|s| s.byte_range.contains(&byte))
                 .expect("section for token")
         };
-        assert!(
-            section_for("// note").format.italics,
-            "comments must be italic"
+        let comment = section_for("// note");
+        assert_eq!(
+            comment.format.font_id.family,
+            egui::FontFamily::Name(COMMENT_FONT_FAMILY.into()),
+            "comments must use the comment family (true italic on Windows)"
         );
-        assert!(!section_for("let").format.italics, "keywords stay upright");
-        assert!(!section_for("x").format.italics, "plain text stays upright");
+        assert!(
+            !comment.format.italics,
+            "no synthetic shear: the italic face is already slanted"
+        );
+        assert_eq!(
+            section_for("let").format.font_id.family,
+            egui::FontFamily::Monospace
+        );
+        assert_eq!(
+            section_for("x").format.font_id.family,
+            egui::FontFamily::Monospace
+        );
     }
 
     #[test]

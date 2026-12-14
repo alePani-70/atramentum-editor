@@ -1877,32 +1877,57 @@ impl AtramentumApp {
     }
 }
 
-/// Use the platform's native UI font when available.
+/// Use the platform's native UI and editor fonts when available.
 ///
-/// egui 0.24 bundles Ubuntu-Light as its proportional face: a very thin
-/// 12.5 px font drawn with grayscale antialiasing and no ClearType. On light
-/// themes dark strokes look weak and blurry next to native Windows apps.
-/// Segoe UI (regular weight) is installed on every Windows machine, so load
-/// it at runtime instead of redistributing a font; on other platforms keep
-/// egui's defaults. A missing font is not an error.
+/// egui 0.24 bundles Ubuntu-Light, a very thin proportional face, and
+/// rasterises glyphs with grayscale antialiasing and a coverage gamma that
+/// thickens strokes. That makes regular-weight UI text look bolder and muddier
+/// than native Windows apps on light themes. Use Segoe UI Semilight when
+/// Windows has it (falling back to regular Segoe UI), and register a real
+/// italic monospace face for comments (Consolas Italic) so they don't need
+/// egui's aliased synthetic shear. Missing font files are not an error: the
+/// families fall back to egui's bundled faces.
 fn install_fonts(ctx: &egui::Context) {
+    let mut fonts = egui::FontDefinitions::default();
+
     #[cfg(target_os = "windows")]
     {
-        let mut fonts = egui::FontDefinitions::default();
-        if let Ok(bytes) = std::fs::read(r"C:\Windows\Fonts\segoeui.ttf") {
-            fonts
-                .font_data
-                .insert("segoe_ui".to_owned(), egui::FontData::from_owned(bytes));
-            fonts
-                .families
-                .entry(egui::FontFamily::Proportional)
-                .or_default()
-                .insert(0, "segoe_ui".to_owned());
+        for (name, path) in [
+            ("segoe_ui_semilight", r"C:\Windows\Fonts\segoeuisl.ttf"),
+            ("segoe_ui", r"C:\Windows\Fonts\segoeui.ttf"),
+        ] {
+            if let Ok(bytes) = std::fs::read(path) {
+                fonts
+                    .font_data
+                    .insert(name.to_owned(), egui::FontData::from_owned(bytes));
+                fonts
+                    .families
+                    .entry(egui::FontFamily::Proportional)
+                    .or_default()
+                    .insert(0, name.to_owned());
+                break;
+            }
         }
-        ctx.set_fonts(fonts);
+        if let Ok(bytes) = std::fs::read(r"C:\Windows\Fonts\consolai.ttf") {
+            fonts.font_data.insert(
+                "comment_italic".to_owned(),
+                egui::FontData::from_owned(bytes),
+            );
+        }
     }
-    #[cfg(not(target_os = "windows"))]
-    let _ = ctx;
+
+    // Keep the family registered on every platform so `FontId` never points
+    // at a missing family; Hack (the monospace fallback) makes comments
+    // upright rather than synthesised when no italic face is installed.
+    let mut comment_fonts = vec!["Hack".to_owned()];
+    if fonts.font_data.contains_key("comment_italic") {
+        comment_fonts.insert(0, "comment_italic".to_owned());
+    }
+    fonts.families.insert(
+        egui::FontFamily::Name(crate::syntax_highlighter::COMMENT_FONT_FAMILY.into()),
+        comment_fonts,
+    );
+    ctx.set_fonts(fonts);
 }
 
 /// Build the egui style for `theme` on top of `base` (fonts, spacing).
