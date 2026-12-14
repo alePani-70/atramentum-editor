@@ -39,11 +39,12 @@ this:
 
 Corner rounding is fixed (8 px for windows, 6 px for menus and buttons) and
 is the same for every theme. Interface text (menus, dialogs, labels) uses
-14 px Segoe UI Semilight on Windows when `segoeuisl.ttf` is available
-(falling back to regular `segoeui.ttf`), then egui's bundled Ubuntu-Light
-elsewhere; comments use a real italic monospace face (Consolas Italic when
-`consolai.ttf` is present) instead of egui's synthetic shear, which scales
-the glyph quads off the pixel grid and looks aliased.
+14 px Segoe UI Light on Windows when `segoeuil.ttf` is available
+(falling back to Semilight `segoeuisl.ttf`, then regular `segoeui.ttf`),
+then egui's bundled Ubuntu-Light elsewhere; comments use a real italic
+monospace face (Consolas Italic when `consolai.ttf` is present) instead of
+egui's synthetic shear, which scales the glyph quads off the pixel grid and
+looks aliased.
 
 ---
 

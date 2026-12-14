@@ -1892,11 +1892,24 @@ fn install_fonts(ctx: &egui::Context) {
 
     #[cfg(target_os = "windows")]
     {
-        for (name, path) in [
-            ("segoe_ui_semilight", r"C:\Windows\Fonts\segoeuisl.ttf"),
-            ("segoe_ui", r"C:\Windows\Fonts\segoeui.ttf"),
+        // %WINDIR% is C:\Windows on almost every install, but honour the
+        // environment variable in case Windows lives on another drive.
+        let fonts_dir = std::env::var_os("WINDIR")
+            .map(std::path::PathBuf::from)
+            .unwrap_or_else(|| std::path::PathBuf::from(r"C:\Windows"))
+            .join("Fonts");
+        // Light is the weight that survives egui's 0.55 coverage gamma and
+        // still looks like native Segoe UI Regular; Semilight and Regular
+        // both came out too heavy on the light themes.
+        let mut loaded = "egui default";
+        for (name, file) in [
+            ("segoe_ui_light", "segoeuil.ttf"),
+            ("segoe_ui_semilight", "segoeuisl.ttf"),
+            ("segoe_ui", "segoeui.ttf"),
         ] {
-            if let Ok(bytes) = std::fs::read(path) {
+            let path = fonts_dir.join(file);
+            if let Ok(bytes) = std::fs::read(&path) {
+                tracing::info!("UI font: {name} ({})", path.display());
                 fonts
                     .font_data
                     .insert(name.to_owned(), egui::FontData::from_owned(bytes));
@@ -1905,10 +1918,15 @@ fn install_fonts(ctx: &egui::Context) {
                     .entry(egui::FontFamily::Proportional)
                     .or_default()
                     .insert(0, name.to_owned());
+                loaded = name;
                 break;
             }
         }
-        if let Ok(bytes) = std::fs::read(r"C:\Windows\Fonts\consolai.ttf") {
+        if loaded == "egui default" {
+            tracing::warn!("No Segoe UI font found in {}", fonts_dir.display());
+        }
+        if let Ok(bytes) = std::fs::read(fonts_dir.join("consolai.ttf")) {
+            tracing::info!("Comment font: Consolas Italic");
             fonts.font_data.insert(
                 "comment_italic".to_owned(),
                 egui::FontData::from_owned(bytes),
@@ -1980,8 +1998,8 @@ fn themed_style(base: &egui::Style, theme: &nr_theme::Theme) -> egui::Style {
     // Egui's defaults here are subtle (1px focus outline, thin text caret) —
     // bump both so a focused field (e.g. the find/replace bar) is obviously
     // focused and obviously has a typing cursor in it.
-    style.visuals.selection.stroke = egui::Stroke::new(2.0, theme.accent_color());
-    style.visuals.text_cursor = egui::Stroke::new(2.5, theme.accent_color());
+    style.visuals.selection.stroke = egui::Stroke::new(2.0_f32, theme.accent_color());
+    style.visuals.text_cursor = egui::Stroke::new(2.5_f32, theme.accent_color());
 
     // Widget styling: buttons get their own fill (clearly distinguishable
     // from the dialog/panel background by shade, not just by borders),
@@ -2008,7 +2026,7 @@ fn themed_style(base: &egui::Style, theme: &nr_theme::Theme) -> egui::Style {
     // Rounded corners for a modern feel
     style.visuals.window_rounding = egui::Rounding::same(8.0);
     style.visuals.menu_rounding = egui::Rounding::same(6.0);
-    style.visuals.window_stroke = egui::Stroke::new(1.0, theme.separator_color());
+    style.visuals.window_stroke = egui::Stroke::new(1.0_f32, theme.separator_color());
     style.visuals.widgets.inactive.rounding = egui::Rounding::same(6.0);
     style.visuals.widgets.hovered.rounding = egui::Rounding::same(6.0);
     style.visuals.widgets.active.rounding = egui::Rounding::same(6.0);
@@ -2025,7 +2043,7 @@ impl AtramentumApp {
         egui::Frame::none()
             .fill(theme.panel_bg_color())
             .inner_margin(egui::Margin::same(6.0))
-            .stroke(egui::Stroke::new(1.0, theme.separator_color()))
+            .stroke(egui::Stroke::new(1.0_f32, theme.separator_color()))
     }
 
     /// Build a frame for the status bar with its dedicated background color
@@ -2034,7 +2052,7 @@ impl AtramentumApp {
         egui::Frame::none()
             .fill(theme.status_bar_bg_color())
             .inner_margin(egui::Margin::symmetric(8.0, 4.0))
-            .stroke(egui::Stroke::new(1.0, theme.status_bar_border_color()))
+            .stroke(egui::Stroke::new(1.0_f32, theme.status_bar_border_color()))
     }
 
     /// Build a frame for the toolbar with the panel background
@@ -2043,7 +2061,7 @@ impl AtramentumApp {
         egui::Frame::none()
             .fill(theme.panel_bg_color())
             .inner_margin(egui::Margin::symmetric(6.0, 4.0))
-            .stroke(egui::Stroke::new(1.0, theme.toolbar_border_color()))
+            .stroke(egui::Stroke::new(1.0_f32, theme.toolbar_border_color()))
     }
 
     /// Build a frame for the tab bar with a clear bottom border
@@ -2052,7 +2070,7 @@ impl AtramentumApp {
         egui::Frame::none()
             .fill(theme.ui_bg_color())
             .inner_margin(egui::Margin::same(0.0))
-            .stroke(egui::Stroke::new(1.0, theme.tab_border_color()))
+            .stroke(egui::Stroke::new(1.0_f32, theme.tab_border_color()))
     }
 }
 

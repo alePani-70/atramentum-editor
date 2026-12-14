@@ -174,7 +174,7 @@ impl AtramentumApp {
                     let title_response = ui.add(
                         egui::Button::new(tab_text)
                             .fill(bg)
-                            .stroke(egui::Stroke::new(1.0, sep))
+                            .stroke(egui::Stroke::new(1.0_f32, sep))
                             .min_size(egui::vec2(title_min_width, tab_height - 2.0))
                             .rounding(egui::Rounding {
                                 nw: 4.0,
@@ -211,7 +211,7 @@ impl AtramentumApp {
                         let close_response = ui.add(
                             egui::Button::new(close_text)
                                 .fill(close_bg)
-                                .stroke(egui::Stroke::new(1.0, sep))
+                                .stroke(egui::Stroke::new(1.0_f32, sep))
                                 .min_size(egui::vec2(20.0, tab_height - 2.0))
                                 .rounding(egui::Rounding {
                                     nw: 0.0,
@@ -349,7 +349,7 @@ impl AtramentumApp {
                     // Vertical separator between tabs
                     ui.painter().line_segment(
                         [tab_rect.right_top(), tab_rect.right_bottom()],
-                        egui::Stroke::new(1.0, sep),
+                        egui::Stroke::new(1.0_f32, sep),
                     );
                 }
             }
@@ -647,7 +647,7 @@ impl AtramentumApp {
                                 ui.cursor().min
                                     + egui::vec2(sep_x, total_rows as f32 * line_height),
                             ],
-                            egui::Stroke::new(1.0, sep_color),
+                            egui::Stroke::new(1.0_f32, sep_color),
                         );
                     }
 
