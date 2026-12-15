@@ -1758,6 +1758,16 @@ impl AtramentumApp {
         // Open files forwarded by another launch and bring this window forward.
         self.handle_forwarded_files(ctx);
 
+        // macOS: native global menu bar (muda). The in-window menu is hidden
+        // on macOS (see menu_bar call above).
+        #[cfg(target_os = "macos")]
+        {
+            crate::native_menu::sync(&self.native_menu_state());
+            for id in crate::native_menu::poll() {
+                self.handle_native_menu_id(ctx, &id);
+            }
+        }
+
         // Scheduled update check and update worker events.
         self.poll_updates(ctx);
 
@@ -2092,6 +2102,7 @@ impl eframe::App for AtramentumApp {
         self.apply_theme_style(ctx);
 
         // Render menu bar
+        #[cfg(not(target_os = "macos"))]
         self.menu_bar(ctx, frame);
 
         // Render toolbar
@@ -2415,5 +2426,151 @@ mod tests {
         assert!(theme_manager.get_theme("Kraken's Nap").is_some());
 
         let _ = std::fs::remove_dir_all(&dir);
+    }
+}
+
+/// macOS global menu: state snapshot and click handling.
+#[cfg(target_os = "macos")]
+impl AtramentumApp {
+    fn native_menu_state(&self) -> crate::native_menu::MenuState {
+        let doc = self.active_document();
+        crate::native_menu::MenuState {
+            has_document: doc.is_some(),
+            has_folder: self.opened_folder.is_some(),
+            has_selection: doc
+                .map(|d| d.selections().iter().any(|s| s.has_selection()))
+                .unwrap_or(false),
+            can_undo: doc.map(|d| d.can_undo()).unwrap_or(false),
+            can_redo: doc.map(|d| d.can_redo()).unwrap_or(false),
+            sidebar: self.sidebar_visible,
+            toolbar: self.toolbar_visible,
+            status_bar: self.show_status_bar,
+            word_wrap: self.word_wrap,
+            line_numbers: self.show_line_numbers,
+            preview: self.markdown_preview_visible,
+            has_preview_doc: doc
+                .map(|d| d.language_id.as_deref() == Some("markdown"))
+                .unwrap_or(false),
+            recent: self.config.session.recent_files.clone(),
+            themes: self
+                .theme_manager
+                .list_themes()
+                .iter()
+                .map(|t| t.to_string())
+                .collect(),
+            active_theme: self.theme_manager.active_theme().name.clone(),
+            encoding: doc.map(|d| d.encoding.name().to_string()),
+            language: doc.and_then(|d| d.language_id.clone()),
+        }
+    }
+
+    fn handle_native_menu_id(&mut self, ctx: &egui::Context, id: &str) {
+        use nr_config::Action;
+        if let Some(rest) = id.strip_prefix("act:") {
+            let action = match rest {
+                "new" => Some(Action::NewFile),
+                "open" => Some(Action::OpenFile),
+                "open_folder" => Some(Action::OpenFolder),
+                "save" => Some(Action::Save),
+                "save_as" => Some(Action::SaveAs),
+                "save_all" => Some(Action::SaveAll),
+                "close" => Some(Action::CloseTab),
+                "close_all" => Some(Action::CloseAll),
+                "undo" => Some(Action::Undo),
+                "redo" => Some(Action::Redo),
+                "cut" => Some(Action::Cut),
+                "copy" => Some(Action::Copy),
+                "paste" => Some(Action::Paste),
+                "delete" => Some(Action::Delete),
+                "select_all" => Some(Action::SelectAll),
+                "find" => Some(Action::Find),
+                "find_next" => Some(Action::FindNext),
+                "find_previous" => Some(Action::FindPrevious),
+                "replace" => Some(Action::Replace),
+                "goto" => Some(Action::GoToLine),
+                "sidebar" => Some(Action::ToggleSidebar),
+                "toolbar" => Some(Action::ToggleToolbar),
+                "status_bar" => Some(Action::ToggleStatusBar),
+                "word_wrap" => Some(Action::ToggleWordWrap),
+                "line_numbers" => Some(Action::ToggleLineNumbers),
+                "preview" => Some(Action::TogglePreview),
+                "zoom_in" => Some(Action::ZoomIn),
+                "zoom_out" => Some(Action::ZoomOut),
+                "zoom_reset" => Some(Action::ZoomReset),
+                "prefs" => Some(Action::ShowPreferences),
+                _ => None,
+            };
+            if let Some(action) = action {
+                self.dispatch_action(action);
+                ctx.request_repaint();
+                return;
+            }
+            match rest {
+                // Go through the normal close flow so unsaved changes prompt.
+                "exit" => ctx.send_viewport_cmd(egui::ViewportCommand::Close),
+                "format" => self.format_document(),
+                "close_folder" => self.close_folder(),
+                "settings_folder" => {
+                    let path = self.config.config_dir().to_path_buf();
+                    crate::editor_view::open_in_explorer(&path);
+                }
+                "check_updates" => self.check_for_updates_manual(ctx),
+                "about" => self.about_visible = true,
+                _ => {}
+            }
+        } else if let Some(idx) = id
+            .strip_prefix("recent:")
+            .and_then(|i| i.parse::<usize>().ok())
+        {
+            if let Some(path) = self.config.session.recent_files.get(idx).cloned() {
+                if let Some(doc_id) = self.open_file_path(PathBuf::from(path)) {
+                    self.set_active_document(doc_id);
+                }
+                ctx.request_repaint();
+            }
+        } else if let Some(idx) = id
+            .strip_prefix("theme:")
+            .and_then(|i| i.parse::<usize>().ok())
+        {
+            let themes: Vec<String> = self
+                .theme_manager
+                .list_themes()
+                .iter()
+                .map(|t| t.to_string())
+                .collect();
+            if let Some(name) = themes.get(idx).cloned() {
+                self.set_theme(&name);
+            }
+        } else if let Some(name) = id.strip_prefix("enc:") {
+            let enc = match name {
+                "UTF-8" => Some(nr_core::Encoding::Utf8),
+                "UTF-8 BOM" => Some(nr_core::Encoding::Utf8Bom),
+                "UTF-16 LE" => Some(nr_core::Encoding::Utf16Le),
+                "UTF-16 BE" => Some(nr_core::Encoding::Utf16Be),
+                "Latin-1" => Some(nr_core::Encoding::Latin1),
+                _ => None,
+            };
+            if let (Some(enc), Some(id)) = (enc, self.active_doc) {
+                let current = self
+                    .documents
+                    .get(&id)
+                    .map(|d| d.encoding.name() == enc.name());
+                if current == Some(false) {
+                    if let Some(doc) = self.documents.get_mut(&id) {
+                        doc.encoding = enc;
+                        doc.mark_modified();
+                    }
+                }
+                self.set_status(&format!("Encoding set to: {name}"));
+            }
+        } else if let Some(lang) = id.strip_prefix("lang:") {
+            if let Some(id) = self.active_doc {
+                if let Some(doc) = self.documents.get_mut(&id) {
+                    doc.language_id = Some(lang.to_string());
+                }
+            }
+            self.set_status(&format!("Language: {lang}"));
+        }
+        ctx.request_repaint();
     }
 }

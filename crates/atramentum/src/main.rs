@@ -15,6 +15,8 @@ mod icons;
 mod mac_open;
 mod markdown_preview;
 mod menu_bar;
+#[cfg(target_os = "macos")]
+mod native_menu;
 mod platform;
 mod sidebar;
 mod single_instance;
