@@ -17,9 +17,10 @@ impl AtramentumApp {
     ) -> Option<Action> {
         let key_name = egui_key_name(key)?;
         let mut parts = Vec::new();
-        // Treat Command on macOS as Ctrl so the default Ctrl bindings work
-        // cross-platform.
-        if modifiers.ctrl || modifiers.command {
+        // "Ctrl" in a stored chord means the primary shortcut modifier: Command
+        // on macOS, Ctrl elsewhere. The physical Ctrl key on macOS is only the
+        // Emacs-style editing modifier and must not fire Ctrl+S-style actions.
+        if crate::platform::is_primary(modifiers.ctrl, modifiers.command) {
             parts.push("Ctrl");
         }
         if modifiers.alt {

@@ -66,6 +66,10 @@ zip = { version = "2", default-features = false, features = ["deflate"] }
 
 # Target-specific: the runtime check (main.rs) and icon resource (build.rs)
 # are only compiled on Windows.
+[target.'cfg(target_os = "macos")'.dependencies]
+objc2 = "0.6"
+objc2-foundation = { version = "0.3", features = ["NSArray", "NSString"] }
+
 [target.'cfg(windows)'.dependencies]
 winapi = { version = "0.3", features = ["winuser", "windef", "libloaderapi", "synchapi", "handleapi", "winbase", "winnt", "winerror", "combaseapi", "objbase", "processthreadsapi", "shellapi"] }
 

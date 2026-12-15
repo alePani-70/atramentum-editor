@@ -18,21 +18,30 @@ impl AtramentumApp {
                     ui.menu_button("File", |ui| {
                         ui.set_min_width(240.0);
                         if ui
-                            .add(egui::Button::new("New").shortcut_text("Ctrl+N"))
+                            .add(
+                                egui::Button::new("New")
+                                    .shortcut_text(crate::platform::shortcut_label("Ctrl+N")),
+                            )
                             .clicked()
                         {
                             self.new_document();
                             ui.close_menu();
                         }
                         if ui
-                            .add(egui::Button::new("Open...").shortcut_text("Ctrl+O"))
+                            .add(
+                                egui::Button::new("Open...")
+                                    .shortcut_text(crate::platform::shortcut_label("Ctrl+O")),
+                            )
                             .clicked()
                         {
                             self.open_file();
                             ui.close_menu();
                         }
                         if ui
-                            .add(egui::Button::new("Open Folder...").shortcut_text("Ctrl+Shift+O"))
+                            .add(
+                                egui::Button::new("Open Folder...")
+                                    .shortcut_text(crate::platform::shortcut_label("Ctrl+Shift+O")),
+                            )
                             .clicked()
                         {
                             self.open_folder_dialog();
@@ -42,7 +51,8 @@ impl AtramentumApp {
                         if ui
                             .add_enabled(
                                 self.active_doc.is_some(),
-                                egui::Button::new("Save").shortcut_text("Ctrl+S"),
+                                egui::Button::new("Save")
+                                    .shortcut_text(crate::platform::shortcut_label("Ctrl+S")),
                             )
                             .clicked()
                         {
@@ -52,7 +62,8 @@ impl AtramentumApp {
                         if ui
                             .add_enabled(
                                 self.active_doc.is_some(),
-                                egui::Button::new("Save As...").shortcut_text("Ctrl+Shift+S"),
+                                egui::Button::new("Save As...")
+                                    .shortcut_text(crate::platform::shortcut_label("Ctrl+Shift+S")),
                             )
                             .clicked()
                         {
@@ -70,7 +81,8 @@ impl AtramentumApp {
                         if ui
                             .add_enabled(
                                 self.active_doc.is_some(),
-                                egui::Button::new("Close").shortcut_text("Ctrl+W"),
+                                egui::Button::new("Close")
+                                    .shortcut_text(crate::platform::shortcut_label("Ctrl+W")),
                             )
                             .clicked()
                         {
@@ -154,7 +166,8 @@ impl AtramentumApp {
                         if ui
                             .add_enabled(
                                 can_undo,
-                                egui::Button::new("Undo").shortcut_text("Ctrl+Z"),
+                                egui::Button::new("Undo")
+                                    .shortcut_text(crate::platform::shortcut_label("Ctrl+Z")),
                             )
                             .clicked()
                         {
@@ -168,7 +181,8 @@ impl AtramentumApp {
                         if ui
                             .add_enabled(
                                 can_redo,
-                                egui::Button::new("Redo").shortcut_text("Ctrl+Y"),
+                                egui::Button::new("Redo")
+                                    .shortcut_text(crate::platform::shortcut_label("Ctrl+Y")),
                             )
                             .clicked()
                         {
@@ -183,7 +197,8 @@ impl AtramentumApp {
                         if ui
                             .add_enabled(
                                 has_selection,
-                                egui::Button::new("Cut").shortcut_text("Ctrl+X"),
+                                egui::Button::new("Cut")
+                                    .shortcut_text(crate::platform::shortcut_label("Ctrl+X")),
                             )
                             .clicked()
                         {
@@ -193,7 +208,8 @@ impl AtramentumApp {
                         if ui
                             .add_enabled(
                                 has_selection,
-                                egui::Button::new("Copy").shortcut_text("Ctrl+C"),
+                                egui::Button::new("Copy")
+                                    .shortcut_text(crate::platform::shortcut_label("Ctrl+C")),
                             )
                             .clicked()
                         {
@@ -203,7 +219,8 @@ impl AtramentumApp {
                         if ui
                             .add_enabled(
                                 has_clipboard,
-                                egui::Button::new("Paste").shortcut_text("Ctrl+V"),
+                                egui::Button::new("Paste")
+                                    .shortcut_text(crate::platform::shortcut_label("Ctrl+V")),
                             )
                             .clicked()
                         {
@@ -236,7 +253,8 @@ impl AtramentumApp {
                         if ui
                             .add_enabled(
                                 has_doc,
-                                egui::Button::new("Select All").shortcut_text("Ctrl+A"),
+                                egui::Button::new("Select All")
+                                    .shortcut_text(crate::platform::shortcut_label("Ctrl+A")),
                             )
                             .clicked()
                         {
@@ -248,7 +266,10 @@ impl AtramentumApp {
                     // Search Menu
                     ui.menu_button("Search", |ui| {
                         if ui
-                            .add(egui::Button::new("Find...").shortcut_text("Ctrl+F"))
+                            .add(
+                                egui::Button::new("Find...")
+                                    .shortcut_text(crate::platform::shortcut_label("Ctrl+F")),
+                            )
                             .clicked()
                         {
                             self.show_find_bar();
@@ -269,14 +290,20 @@ impl AtramentumApp {
                             ui.close_menu();
                         }
                         if ui
-                            .add(egui::Button::new("Replace...").shortcut_text("Ctrl+H"))
+                            .add(
+                                egui::Button::new("Replace...")
+                                    .shortcut_text(crate::platform::shortcut_label("Ctrl+H")),
+                            )
                             .clicked()
                         {
                             self.show_find_bar();
                             ui.close_menu();
                         }
                         if ui
-                            .add(egui::Button::new("Go To...").shortcut_text("Ctrl+G"))
+                            .add(
+                                egui::Button::new("Go To...")
+                                    .shortcut_text(crate::platform::shortcut_label("Ctrl+G")),
+                            )
                             .clicked()
                         {
                             self.goto_line_visible = true;
@@ -292,11 +319,12 @@ impl AtramentumApp {
                                       shortcut: Option<&str>,
                                       checked: &mut bool|
                          -> bool {
+                            let shortcut = shortcut.map(crate::platform::shortcut_label);
                             let response = ui
                                 .horizontal(|ui| {
                                     ui.add_space(4.0);
                                     let clicked = ui.checkbox(checked, label).clicked();
-                                    if let Some(shortcut) = shortcut {
+                                    if let Some(shortcut) = shortcut.as_deref() {
                                         ui.with_layout(
                                             egui::Layout::right_to_left(egui::Align::Center),
                                             |ui| {
@@ -355,21 +383,30 @@ impl AtramentumApp {
 
                         ui.separator();
                         if ui
-                            .add(egui::Button::new("Zoom In").shortcut_text("Ctrl++"))
+                            .add(
+                                egui::Button::new("Zoom In")
+                                    .shortcut_text(crate::platform::shortcut_label("Ctrl++")),
+                            )
                             .clicked()
                         {
                             self.font_size = (self.font_size + 1.0).min(72.0);
                             ui.close_menu();
                         }
                         if ui
-                            .add(egui::Button::new("Zoom Out").shortcut_text("Ctrl+-"))
+                            .add(
+                                egui::Button::new("Zoom Out")
+                                    .shortcut_text(crate::platform::shortcut_label("Ctrl+-")),
+                            )
                             .clicked()
                         {
                             self.font_size = (self.font_size - 1.0).max(6.0);
                             ui.close_menu();
                         }
                         if ui
-                            .add(egui::Button::new("Reset Zoom").shortcut_text("Ctrl+0"))
+                            .add(
+                                egui::Button::new("Reset Zoom")
+                                    .shortcut_text(crate::platform::shortcut_label("Ctrl+0")),
+                            )
                             .clicked()
                         {
                             self.font_size = self.config.settings.editor.font_size;
@@ -493,7 +530,7 @@ impl AtramentumApp {
                         ui.separator();
                         if ui.button("Open Settings Folder").clicked() {
                             let path = self.config.config_dir().to_path_buf();
-                            let _ = std::process::Command::new("explorer").arg(path).spawn();
+                            crate::editor_view::open_in_explorer(&path);
                             ui.close_menu();
                         }
                     });

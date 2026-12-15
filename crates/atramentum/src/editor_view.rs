@@ -47,7 +47,7 @@ fn display_path(path: &std::path::Path) -> String {
 }
 
 /// Open the system file explorer at the folder containing `path`.
-fn open_in_explorer(path: &std::path::Path) {
+pub(crate) fn open_in_explorer(path: &std::path::Path) {
     let Some(folder) = path.parent() else { return };
     #[cfg(windows)]
     {
@@ -1076,7 +1076,8 @@ impl AtramentumApp {
                         // Ctrl/Cmd-without-Alt so AltGr input (@, €, [] {} on
                         // many layouts) is not dropped (review item #55).
                         let ctrl_or_cmd_without_alt =
-                            (i.modifiers.ctrl || i.modifiers.command) && !i.modifiers.alt;
+                            crate::platform::is_primary(i.modifiers.ctrl, i.modifiers.command)
+                                && !i.modifiers.alt;
                         if !ctrl_or_cmd_without_alt {
                             if let Some(doc) = self.documents.get_mut(&doc_id) {
                                 doc.insert(text);
@@ -1091,20 +1092,58 @@ impl AtramentumApp {
                         modifiers,
                         ..
                     } => {
-                        if modifiers.ctrl || modifiers.command {
+                        let primary =
+                            crate::platform::is_primary(modifiers.ctrl, modifiers.command);
+                        // Text navigation layer: ⌘ = line, ⌥ = word on macOS;
+                        // Ctrl = word elsewhere. See `platform::step`.
+                        let nav = if crate::platform::IS_MAC {
+                            modifiers.command || modifiers.alt
+                        } else {
+                            modifiers.ctrl
+                        };
+                        if nav {
+                            use crate::platform::Step;
+                            let step = crate::platform::step(
+                                modifiers.ctrl,
+                                modifiers.alt,
+                                modifiers.command,
+                            );
                             match key {
+                                egui::Key::F if modifiers.alt && modifiers.shift => {
+                                    self.format_document();
+                                }
                                 egui::Key::ArrowLeft => {
+                                    let movement = match step {
+                                        Step::Line => nr_core::Movement::Home,
+                                        Step::Word => nr_core::Movement::WordLeft,
+                                        Step::Char => nr_core::Movement::Left,
+                                    };
+                                    if let Some(doc) = self.documents.get_mut(&doc_id) {
+                                        doc.move_cursor(movement, modifiers.shift);
+                                    }
+                                }
+                                egui::Key::ArrowRight => {
+                                    let movement = match step {
+                                        Step::Line => nr_core::Movement::End,
+                                        Step::Word => nr_core::Movement::WordRight,
+                                        Step::Char => nr_core::Movement::Right,
+                                    };
+                                    if let Some(doc) = self.documents.get_mut(&doc_id) {
+                                        doc.move_cursor(movement, modifiers.shift);
+                                    }
+                                }
+                                egui::Key::ArrowUp if primary && crate::platform::IS_MAC => {
                                     if let Some(doc) = self.documents.get_mut(&doc_id) {
                                         doc.move_cursor(
-                                            nr_core::Movement::WordLeft,
+                                            nr_core::Movement::DocumentStart,
                                             modifiers.shift,
                                         );
                                     }
                                 }
-                                egui::Key::ArrowRight => {
+                                egui::Key::ArrowDown if primary && crate::platform::IS_MAC => {
                                     if let Some(doc) = self.documents.get_mut(&doc_id) {
                                         doc.move_cursor(
-                                            nr_core::Movement::WordRight,
+                                            nr_core::Movement::DocumentEnd,
                                             modifiers.shift,
                                         );
                                     }
@@ -1126,20 +1165,34 @@ impl AtramentumApp {
                                     }
                                 }
                                 egui::Key::Backspace => {
+                                    use crate::platform::DeleteUnit;
+                                    let unit = crate::platform::delete_unit(
+                                        modifiers.ctrl,
+                                        modifiers.alt,
+                                        modifiers.command,
+                                        modifiers.shift,
+                                    );
                                     if let Some(doc) = self.documents.get_mut(&doc_id) {
-                                        if modifiers.shift {
-                                            doc.delete_to_line_start();
-                                        } else {
-                                            doc.delete_word_left();
+                                        match unit {
+                                            DeleteUnit::Line => doc.delete_to_line_start(),
+                                            DeleteUnit::Word => doc.delete_word_left(),
+                                            DeleteUnit::Char => doc.backspace(),
                                         }
                                     }
                                 }
                                 egui::Key::Delete => {
+                                    use crate::platform::DeleteUnit;
+                                    let unit = crate::platform::delete_unit(
+                                        modifiers.ctrl,
+                                        modifiers.alt,
+                                        modifiers.command,
+                                        modifiers.shift,
+                                    );
                                     if let Some(doc) = self.documents.get_mut(&doc_id) {
-                                        if modifiers.shift {
-                                            doc.delete_to_line_end();
-                                        } else {
-                                            doc.delete_word_right();
+                                        match unit {
+                                            DeleteUnit::Line => doc.delete_to_line_end(),
+                                            DeleteUnit::Word => doc.delete_word_right(),
+                                            DeleteUnit::Char => doc.delete_forward(),
                                         }
                                     }
                                 }
@@ -1391,21 +1444,29 @@ mod tests {
     use super::*;
 
     #[test]
-    fn terminal_cwd_strips_verbatim_prefix() {
-        // Document paths come from canonicalize (verbatim form); the shell
-        // must receive the plain form or its prompt shows the
-        // provider-qualified `FileSystem::\\?\...` location.
-        assert_eq!(
-            terminal_cwd(std::path::Path::new(r"\\?\C:\dev\file.txt")),
-            Some(std::path::PathBuf::from(r"C:\dev"))
-        );
-        assert_eq!(
-            terminal_cwd(std::path::Path::new(r"C:\dev\file.txt")),
-            Some(std::path::PathBuf::from(r"C:\dev"))
-        );
+    fn terminal_cwd_is_the_containing_folder() {
         // A bare file name has no usable parent folder (Path::parent
         // yields the empty path, which must not be passed to the shell).
         assert_eq!(terminal_cwd(std::path::Path::new("file.txt")), None);
+        #[cfg(windows)]
+        // Document paths come from canonicalize (verbatim form); the shell
+        // must receive the plain form or its prompt shows the
+        // provider-qualified `FileSystem::\\?\...` location.
+        {
+            assert_eq!(
+                terminal_cwd(std::path::Path::new(r"\\?\C:\dev\file.txt")),
+                Some(std::path::PathBuf::from(r"C:\dev"))
+            );
+            assert_eq!(
+                terminal_cwd(std::path::Path::new(r"C:\dev\file.txt")),
+                Some(std::path::PathBuf::from(r"C:\dev"))
+            );
+        }
+        #[cfg(not(windows))]
+        assert_eq!(
+            terminal_cwd(std::path::Path::new("/tmp/dev/file.txt")),
+            Some(std::path::PathBuf::from("/tmp/dev"))
+        );
     }
 
     #[test]

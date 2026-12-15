@@ -11,8 +11,11 @@ mod app_toolbars;
 mod editor_view;
 mod folder_search;
 mod icons;
+#[cfg(target_os = "macos")]
+mod mac_open;
 mod markdown_preview;
 mod menu_bar;
+mod platform;
 mod sidebar;
 mod single_instance;
 mod status_bar;
@@ -167,6 +170,8 @@ fn main() -> eframe::Result<()> {
         single_instance::Startup::Run(server) => server,
     };
 
+    // Finder hands files over as Apple Events; register the receiver before
+    // the event loop starts (macOS only).
     // Launch the application
     eframe::run_native(
         "Atramentum",
@@ -174,6 +179,14 @@ fn main() -> eframe::Result<()> {
         Box::new(move |cc| {
             if let Some(server) = &instance_server {
                 server.set_context(cc.egui_ctx.clone());
+            }
+            #[cfg(target_os = "macos")]
+            {
+                // Register from inside the running app: NSApplication resets
+                // the Apple-event handlers while it finishes launching, so an
+                // early registration never fires.
+                mac_open::install();
+                mac_open::set_context(cc.egui_ctx.clone());
             }
             let mut app = app::AtramentumApp::new(cc, initial_files, instance_server);
             if let Some(previous) = post_update {

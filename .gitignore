@@ -17,4 +17,5 @@ desktop.ini
 *.bak
 *.rs.bk
 atramentum-dist/
+atramentum-dist-macos/
 *.zip.sha256

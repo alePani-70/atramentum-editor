@@ -622,6 +622,19 @@ impl AtramentumApp {
                 }
             }
         }
+        // Files handed over by Finder as Apple Events (macOS).
+        #[cfg(target_os = "macos")]
+        {
+            let opened = crate::mac_open::take_pending();
+            if !opened.is_empty() {
+                received = true;
+                for path in opened {
+                    if let Some(id) = self.open_file_path(path) {
+                        last_id = Some(id);
+                    }
+                }
+            }
+        }
         if let Some(id) = last_id {
             self.set_active_document(id);
         }

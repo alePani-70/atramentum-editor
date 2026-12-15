@@ -144,6 +144,20 @@ Drop a `.toml` file into `%APPDATA%\Atramentum\themes\`, following the same
 structure as the built-in themes in `crates/nr-theme/assets/themes/`.
 The theme manager picks it up at startup.
 
+
+## Building on macOS
+
+macOS is supported on Apple Silicon (see [`Doc/MacOS-Port-Study.md`](Doc/MacOS-Port-Study.md)).
+
+```bash
+cargo run                        # dev build
+./package-macos.sh               # release .app in atramentum-dist-macos/ + zip + sha256
+```
+
+The bundle is ad-hoc signed, which is enough for local use. Files opened from
+Finder arrive as Apple Events; `crates/atramentum/src/mac_open.rs` attaches
+`application:openFiles:` to winit's delegate to receive them.
+
 ## System requirements
 
 - Windows 10 or later (64-bit)

@@ -114,6 +114,31 @@ fn wait_with_timeout(mut child: Child, timeout: Duration) -> std::io::Result<Opt
     }))
 }
 
+/// A `cmd /C <script>` on Windows, `sh -c <script>` everywhere else, so the
+/// timeout tests exercise the same code path on macOS and Linux.
+#[cfg(test)]
+fn shell_command(script: &str) -> Command {
+    if cfg!(windows) {
+        let mut c = Command::new("cmd");
+        c.args(["/C", script]);
+        c
+    } else {
+        let mut c = Command::new("sh");
+        c.args(["-c", script]);
+        c
+    }
+}
+
+/// A script that takes far longer than the 200 ms timeout under test.
+#[cfg(test)]
+fn slow_command() -> &'static str {
+    if cfg!(windows) {
+        "ping -n 30 127.0.0.1"
+    } else {
+        "sleep 30"
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -152,8 +177,7 @@ mod tests {
     fn wait_with_timeout_kills_a_process_that_never_exits() {
         // `ping -n 30` runs for ~30s; a 200ms timeout must cut it off, not
         // block the caller for anywhere near that long.
-        let child = Command::new("cmd")
-            .args(["/C", "ping", "-n", "30", "127.0.0.1"])
+        let child = shell_command(slow_command())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())
             .spawn()
@@ -173,8 +197,7 @@ mod tests {
 
     #[test]
     fn wait_with_timeout_returns_output_for_a_fast_process() {
-        let child = Command::new("cmd")
-            .args(["/C", "echo hello"])
+        let child = shell_command("echo hello")
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())
             .spawn()

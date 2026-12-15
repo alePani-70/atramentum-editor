@@ -18,11 +18,15 @@ impl AtramentumApp {
                                   text: &str,
                                   shortcut: &str|
              -> egui::Response {
+                let shortcut = crate::platform::shortcut_label(shortcut);
                 if let Some(tex) = icon {
                     let img = egui::Image::new((tex.id(), icon_size)).fit_to_exact_size(icon_size);
                     ui.add_sized(button_size, egui::ImageButton::new(img))
                 } else {
-                    ui.add_sized(button_size, egui::Button::new(text).shortcut_text(shortcut))
+                    ui.add_sized(
+                        button_size,
+                        egui::Button::new(text).shortcut_text(&shortcut),
+                    )
                 }
             };
 
@@ -84,7 +88,11 @@ impl AtramentumApp {
                 let img = egui::Image::new((tex.id(), icon_size)).fit_to_exact_size(icon_size);
                 ui.add_enabled(can_undo, egui::ImageButton::new(img))
             } else {
-                ui.add_enabled(can_undo, egui::Button::new("<-").shortcut_text("Ctrl+Z"))
+                ui.add_enabled(
+                    can_undo,
+                    egui::Button::new("<-")
+                        .shortcut_text(crate::platform::shortcut_label("Ctrl+Z")),
+                )
             };
             if undo_response.on_hover_text("Undo").clicked() {
                 if let Some(id) = self.active_doc {
@@ -100,7 +108,11 @@ impl AtramentumApp {
                 let img = egui::Image::new((tex.id(), icon_size)).fit_to_exact_size(icon_size);
                 ui.add_enabled(can_redo, egui::ImageButton::new(img))
             } else {
-                ui.add_enabled(can_redo, egui::Button::new("->").shortcut_text("Ctrl+Y"))
+                ui.add_enabled(
+                    can_redo,
+                    egui::Button::new("->")
+                        .shortcut_text(crate::platform::shortcut_label("Ctrl+Y")),
+                )
             };
             if redo_response.on_hover_text("Redo").clicked() {
                 if let Some(id) = self.active_doc {
@@ -149,7 +161,8 @@ impl AtramentumApp {
             } else {
                 ui.add_enabled(
                     is_markdown,
-                    egui::Button::new("MD").shortcut_text("Ctrl+Shift+V"),
+                    egui::Button::new("MD")
+                        .shortcut_text(crate::platform::shortcut_label("Ctrl+Shift+V")),
                 )
             };
             if preview_response
@@ -221,7 +234,7 @@ impl AtramentumApp {
                     let (enter_pressed, enter_ctrl_held) = ui.input(|i| {
                         (
                             i.key_pressed(egui::Key::Enter),
-                            i.modifiers.ctrl || i.modifiers.command,
+                            crate::platform::is_primary(i.modifiers.ctrl, i.modifiers.command),
                         )
                     });
                     let plain_enter_pressed = enter_pressed && !enter_ctrl_held;
