@@ -22,10 +22,20 @@ use std::time::{Duration, Instant};
 
 pub const RELEASES_PAGE: &str = "https://github.com/alePani-70/atramentum-editor/releases/latest";
 const API_URL: &str = "https://api.github.com/repos/alePani-70/atramentum-editor/releases/latest";
+#[cfg(target_os = "macos")]
+const ZIP_ASSET: &str = "atramentum-macos.zip";
+#[cfg(target_os = "macos")]
+const SHA_ASSET: &str = "atramentum-macos.zip.sha256";
+#[cfg(not(target_os = "macos"))]
 const ZIP_ASSET: &str = "atramentum-windows.zip";
+#[cfg(not(target_os = "macos"))]
 const SHA_ASSET: &str = "atramentum-windows.zip.sha256";
-/// Name of the executable inside the release zip.
+/// Name of the executable inside the release zip (Windows).
+#[cfg(not(target_os = "macos"))]
 const EXE_IN_ZIP: &str = "atramentum.exe";
+/// The app bundle inside the release zip (macOS).
+#[cfg(target_os = "macos")]
+const BUNDLE_IN_ZIP: &str = "Atramentum.app";
 /// Generic client name; GitHub rejects API requests without a User-Agent.
 const USER_AGENT: &str = "atramentum-updater";
 /// Minimum time between automatic checks.
@@ -369,24 +379,155 @@ fn extract_zip(package: impl Read + Seek, dest: &Path) -> Result<(), String> {
         }
         let mut out = File::create(&target).map_err(|e| e.to_string())?;
         std::io::copy(&mut entry, &mut out).map_err(|e| e.to_string())?;
+        drop(out);
+        // macOS bundles need their execute bits; `ditto` stores them in the zip.
+        #[cfg(unix)]
+        if let Some(mode) = entry.unix_mode() {
+            use std::os::unix::fs::PermissionsExt;
+            let _ = std::fs::set_permissions(&target, std::fs::Permissions::from_mode(mode));
+        }
     }
     Ok(())
 }
 
 // --- Install & restart -----------------------------------------------------
 
+/// The `.app` bundle holding `exe` (`.../Atramentum.app/Contents/MacOS/atramentum`).
+#[cfg(target_os = "macos")]
+fn bundle_root(exe: &Path) -> Option<PathBuf> {
+    exe.ancestors()
+        .find(|p| {
+            p.extension()
+                .and_then(|e| e.to_str())
+                .is_some_and(|e| e.eq_ignore_ascii_case("app"))
+        })
+        .map(Path::to_path_buf)
+}
+
+/// Where the replaced bundle is parked until the next launch deletes it.
+#[cfg(target_os = "macos")]
+fn old_bundle_path(bundle: &Path) -> PathBuf {
+    let mut name = bundle.file_name().unwrap_or_default().to_os_string();
+    name.push(".old");
+    bundle.with_file_name(name)
+}
+
+/// macOS: verify the package and swap the whole `.app` bundle for the running
+/// one. Replacing the bundle (not just the binary) keeps its ad-hoc signature
+/// valid; the running old bundle can be renamed away and deleted freely.
+#[cfg(target_os = "macos")]
+fn install_package(zip_path: &Path, sha256: &str, exe: &Path) -> Result<(), String> {
+    let package = std::fs::read(zip_path).map_err(|e| format!("cannot read the update: {e}"))?;
+    if hex(&Sha256::digest(&package)) != sha256 {
+        return Err(CHECKSUM_MISMATCH.into());
+    }
+    let bundle = bundle_root(exe).ok_or("the program is not inside an .app bundle")?;
+    let parent = bundle
+        .parent()
+        .ok_or("the app has no parent folder")?
+        .to_path_buf();
+    // Extract next to the bundle: the rename stays on one volume and the new
+    // files inherit that folder's permissions.
+    let work = parent.join(".atramentum-update");
+    let _ = std::fs::remove_dir_all(&work);
+    let result =
+        extract_zip(Cursor::new(package), &work).and_then(|()| swap_bundle(&work, &bundle));
+    let _ = std::fs::remove_dir_all(&work);
+    result
+}
+
+/// Delete the AppleDouble `._*` files `ditto` leaves for extended attributes.
+#[cfg(target_os = "macos")]
+fn remove_appledouble(dir: &Path) -> std::io::Result<()> {
+    for entry in std::fs::read_dir(dir)? {
+        let entry = entry?;
+        let path = entry.path();
+        if entry.file_type()?.is_dir() {
+            remove_appledouble(&path)?;
+        } else if entry.file_name().to_string_lossy().starts_with("._") {
+            std::fs::remove_file(&path)?;
+        }
+    }
+    Ok(())
+}
+
+/// Ad-hoc sign the freshly extracted bundle; without a valid signature the
+/// app would not launch on Apple Silicon.
+#[cfg(target_os = "macos")]
+fn resign_bundle(bundle: &Path) -> Result<(), String> {
+    let out = std::process::Command::new("codesign")
+        .args(["--force", "--deep", "--sign", "-"])
+        .arg(bundle)
+        .output()
+        .map_err(|e| format!("cannot run codesign: {e}"))?;
+    if out.status.success() {
+        Ok(())
+    } else {
+        Err(format!(
+            "cannot sign the update: {}",
+            String::from_utf8_lossy(&out.stderr).trim()
+        ))
+    }
+}
+
+/// Move the extracted `Atramentum.app` in `work` over `bundle`, rolling back
+/// on failure.
+#[cfg(target_os = "macos")]
+fn swap_bundle(work: &Path, bundle: &Path) -> Result<(), String> {
+    let new = work.join(BUNDLE_IN_ZIP);
+    if !new.is_dir() {
+        return Err(format!("{BUNDLE_IN_ZIP} not found in the package"));
+    }
+    // `ditto` stores extended attributes as `._*` AppleDouble files; we extract
+    // plain files, so those would be foreign files inside the bundle and its
+    // signature would not verify. Drop them and re-sign ad-hoc (the release
+    // bundle is ad-hoc signed anyway).
+    remove_appledouble(&new).map_err(|e| format!("cannot clean the package: {e}"))?;
+    resign_bundle(&new)?;
+    let old = old_bundle_path(bundle);
+    if let Err(e) = std::fs::remove_dir_all(&old) {
+        if e.kind() != std::io::ErrorKind::NotFound {
+            return Err(format!(
+                "cannot replace {} ({e}). Close other Atramentum windows and try again",
+                old.display()
+            ));
+        }
+    }
+    std::fs::rename(bundle, &old).map_err(|e| format!("cannot replace the app: {e}"))?;
+    if let Err(e) = std::fs::rename(&new, bundle) {
+        // Roll back so the user still has a working editor.
+        let _ = std::fs::rename(&old, bundle);
+        return Err(format!("cannot replace the app: {e}"));
+    }
+    Ok(())
+}
+
+#[cfg(not(target_os = "macos"))]
 fn old_exe_path(exe: &Path) -> PathBuf {
     let mut name = exe.file_name().unwrap_or_default().to_os_string();
     name.push(".old");
     exe.with_file_name(name)
 }
 
-/// True if the folder holding the running exe is writable without elevation
-/// (it isn't under `Program Files`).
+/// Folder the update swaps in: on Windows the exe's folder, on macOS the
+/// folder holding the `.app` bundle (usually `/Applications`).
+fn install_parent(exe: &Path) -> Option<PathBuf> {
+    #[cfg(target_os = "macos")]
+    {
+        bundle_root(exe)?.parent().map(Path::to_path_buf)
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        exe.parent().map(Path::to_path_buf)
+    }
+}
+
+/// True if the install folder is writable without elevation (it isn't under
+/// `Program Files`, and usually is under `/Applications`).
 pub fn can_write_install_dir() -> bool {
     let Some(dir) = std::env::current_exe()
         .ok()
-        .and_then(|e| e.parent().map(Path::to_path_buf))
+        .and_then(|e| install_parent(&e))
     else {
         return false;
     };
@@ -426,6 +567,7 @@ pub fn spawn_install(staged: Staged, tx: Sender<Event>, ctx: egui::Context) {
 /// The package is read into memory once and both verified and extracted from
 /// there: when elevated, the zip sits in a folder any process of the user can
 /// write to, so it must not be read again after the check.
+#[cfg(not(target_os = "macos"))]
 fn install_package(zip_path: &Path, sha256: &str, exe: &Path) -> Result<(), String> {
     let package = std::fs::read(zip_path).map_err(|e| format!("cannot read the update: {e}"))?;
     if hex(&Sha256::digest(&package)) != sha256 {
@@ -442,6 +584,7 @@ fn install_package(zip_path: &Path, sha256: &str, exe: &Path) -> Result<(), Stri
 }
 
 /// Move the extracted package in `work` into place.
+#[cfg(not(target_os = "macos"))]
 fn swap(work: &Path, exe: &Path, dir: &Path) -> Result<(), String> {
     let new = work.join(EXE_IN_ZIP);
     if !new.is_file() {
@@ -605,7 +748,8 @@ fn copy_dir(src: &Path, dst: &Path) -> std::io::Result<()> {
     Ok(())
 }
 
-/// Start the freshly installed exe, telling it which version it replaced.
+/// Start the freshly installed program, telling it which version it replaced.
+#[cfg(not(target_os = "macos"))]
 pub fn relaunch(exe: &Path, previous: &semver::Version) -> std::io::Result<()> {
     std::process::Command::new(exe)
         .arg(format!("{POST_UPDATE_FLAG}{previous}"))
@@ -613,10 +757,30 @@ pub fn relaunch(exe: &Path, previous: &semver::Version) -> std::io::Result<()> {
         .map(|_| ())
 }
 
-/// Delete the `.old` exe left by a previous update. Right after an update the
-/// old process may still be exiting, so retry for a few seconds in the
+/// macOS: launch the new bundle through LaunchServices (`open -n`), so it gets
+/// a normal app instance; `--args` forwards the post-update flag.
+#[cfg(target_os = "macos")]
+pub fn relaunch(exe: &Path, previous: &semver::Version) -> std::io::Result<()> {
+    let bundle = bundle_root(exe).ok_or_else(|| {
+        std::io::Error::new(
+            std::io::ErrorKind::NotFound,
+            "the program is not inside an .app bundle",
+        )
+    })?;
+    std::process::Command::new("open")
+        .arg("-n")
+        .arg(&bundle)
+        .arg("--args")
+        .arg(format!("{POST_UPDATE_FLAG}{previous}"))
+        .spawn()
+        .map(|_| ())
+}
+
+/// Delete the `.old` program left by a previous update. Right after an update
+/// the old process may still be exiting, so retry for a few seconds in the
 /// background; otherwise the next launch tries again. (In a folder that needs
 /// administrator rights it stays until the next update replaces it.)
+#[cfg(not(target_os = "macos"))]
 pub fn cleanup_old_exe(post_update: bool) {
     if post_update {
         // The package isn't needed any more.
@@ -633,6 +797,34 @@ pub fn cleanup_old_exe(post_update: bool) {
         for _ in 0..20 {
             std::thread::sleep(Duration::from_millis(500));
             if std::fs::remove_file(&old).is_ok() || !old.exists() {
+                break;
+            }
+        }
+    });
+}
+
+/// macOS: same idea, for the replaced `.app` bundle. The old process is still
+/// mapped from `Atramentum.app.old` while it exits, which is fine: unlink works
+/// on running bundles. It just may take a moment before the directory goes.
+#[cfg(target_os = "macos")]
+pub fn cleanup_old_exe(post_update: bool) {
+    if post_update {
+        let _ = std::fs::remove_dir_all(staging_dir());
+    }
+    let Ok(exe) = std::env::current_exe() else {
+        return;
+    };
+    let Some(bundle) = bundle_root(&exe) else {
+        return;
+    };
+    let old = old_bundle_path(&bundle);
+    if !old.exists() || std::fs::remove_dir_all(&old).is_ok() || !post_update {
+        return;
+    }
+    std::thread::spawn(move || {
+        for _ in 0..40 {
+            std::thread::sleep(Duration::from_millis(500));
+            if std::fs::remove_dir_all(&old).is_ok() || !old.exists() {
                 break;
             }
         }
@@ -660,8 +852,8 @@ mod tests {
         format!(
             r#"{{"tag_name":"{tag}","body":"notes","html_url":"https://example/r",{extra}
                "assets":[
-                 {{"name":"atramentum-windows.zip","browser_download_url":"https://example/z","size":42}},
-                 {{"name":"atramentum-windows.zip.sha256","browser_download_url":"https://example/s","size":64}}
+                 {{"name":"{ZIP_ASSET}","browser_download_url":"https://example/z","size":42}},
+                 {{"name":"{SHA_ASSET}","browser_download_url":"https://example/s","size":64}}
                ]}}"#
         )
     }
@@ -739,9 +931,11 @@ mod tests {
 
     #[test]
     fn release_without_checksum_is_not_installable() {
-        let json = r#"{"tag_name":"v9.0.0","html_url":"","assets":[
-            {"name":"atramentum-windows.zip","browser_download_url":"https://example/z","size":1}]}"#;
-        let r = evaluate_release(json, &v("0.3.0"), None).unwrap().unwrap();
+        let json = format!(
+            r#"{{"tag_name":"v9.0.0","html_url":"","assets":[
+            {{"name":"{ZIP_ASSET}","browser_download_url":"https://example/z","size":1}}]}}"#
+        );
+        let r = evaluate_release(&json, &v("0.3.0"), None).unwrap().unwrap();
         assert!(!r.installable());
         assert_eq!(r.html_url, RELEASES_PAGE);
     }
@@ -812,6 +1006,7 @@ mod tests {
     }
 
     /// Write a release package to `path` and return its digest.
+    #[cfg(not(target_os = "macos"))]
     fn make_package(path: &Path, exe_name: &str) -> String {
         let mut w = zip::ZipWriter::new(File::create(path).unwrap());
         let opts = zip::write::SimpleFileOptions::default();
@@ -823,6 +1018,7 @@ mod tests {
         hex(&Sha256::digest(std::fs::read(path).unwrap()))
     }
 
+    #[cfg(not(target_os = "macos"))]
     #[test]
     fn install_swaps_exe_and_docs() {
         let dir = std::env::temp_dir().join(format!("nr-upd-install-{}", std::process::id()));
@@ -847,6 +1043,7 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
+    #[cfg(not(target_os = "macos"))]
     #[test]
     fn install_leaves_exe_alone_on_a_bad_package() {
         let dir = std::env::temp_dir().join(format!("nr-upd-bad-{}", std::process::id()));
@@ -864,6 +1061,155 @@ mod tests {
         assert_eq!(std::fs::read(&exe).unwrap(), b"old");
         assert!(!old_exe_path(&exe).exists());
         assert!(!dir.join(".atramentum-update").exists());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// Build a fake app bundle at `root/Atramentum.app` with `body` as its
+    /// executable, returning the executable path.
+    #[cfg(target_os = "macos")]
+    fn make_bundle(root: &Path, body: &[u8]) -> PathBuf {
+        let exe = root
+            .join("Atramentum.app")
+            .join("Contents")
+            .join("MacOS")
+            .join("atramentum");
+        std::fs::create_dir_all(exe.parent().unwrap()).unwrap();
+        std::fs::write(&exe, body).unwrap();
+        exe
+    }
+
+    /// Zip holding `Atramentum.app/Contents/MacOS/atramentum` = `body`, with
+    /// mode 0755, plus an `Info.plist`; returns the zip's digest.
+    #[cfg(target_os = "macos")]
+    fn make_bundle_package(path: &Path, body: &[u8]) -> String {
+        use zip::write::SimpleFileOptions;
+        let mut w = zip::ZipWriter::new(File::create(path).unwrap());
+        let dir = SimpleFileOptions::default();
+        let exe = SimpleFileOptions::default().unix_permissions(0o755);
+        w.add_directory("Atramentum.app", dir).unwrap();
+        w.add_directory("Atramentum.app/Contents", dir).unwrap();
+        w.add_directory("Atramentum.app/Contents/MacOS", dir)
+            .unwrap();
+        w.start_file("Atramentum.app/Contents/Info.plist", dir)
+            .unwrap();
+        w.write_all(b"<plist/>").unwrap();
+        w.start_file("Atramentum.app/Contents/MacOS/atramentum", exe)
+            .unwrap();
+        w.write_all(body).unwrap();
+        w.finish().unwrap();
+        hex(&Sha256::digest(std::fs::read(path).unwrap()))
+    }
+
+    /// Not a unit test: swaps a real `package-macos.sh` zip over a copy of the
+    /// built bundle. Run with
+    /// `ATRA_REAL_APP=<in bundle> ATRA_REAL_ZIP=<atramentum-macos.zip> cargo test -p atramentum install_from_a_real -- --ignored`.
+    #[cfg(target_os = "macos")]
+    #[test]
+    #[ignore]
+    fn install_from_a_real_ditto_package() {
+        let src = PathBuf::from(std::env::var("ATRA_REAL_APP").expect("ATRA_REAL_APP"));
+        let zip = PathBuf::from(std::env::var("ATRA_REAL_ZIP").expect("ATRA_REAL_ZIP"));
+        let sha = hex(&Sha256::digest(std::fs::read(&zip).unwrap()));
+        let dir = std::env::temp_dir().join(format!("nr-upd-real-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let apps = dir.join("Applications");
+        std::fs::create_dir_all(&apps).unwrap();
+        let bundle = apps.join("Atramentum.app");
+        copy_dir(&src, &bundle).unwrap();
+        let exe = bundle.join("Contents/MacOS/atramentum");
+
+        install_package(&zip, &sha, &exe).unwrap();
+
+        assert!(bundle.join("Contents/MacOS/atramentum").is_file());
+        assert!(apps
+            .join("Atramentum.app.old/Contents/MacOS/atramentum")
+            .is_file());
+        let verify = std::process::Command::new("codesign")
+            .args(["--verify", "--verbose"])
+            .arg(&bundle)
+            .output()
+            .unwrap();
+        assert!(
+            verify.status.success(),
+            "bundle signature broken: {}",
+            String::from_utf8_lossy(&verify.stderr)
+        );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn bundle_root_walks_up_from_the_executable() {
+        let exe = Path::new("/Applications/Atramentum.app/Contents/MacOS/atramentum");
+        assert_eq!(
+            bundle_root(exe),
+            Some(PathBuf::from("/Applications/Atramentum.app"))
+        );
+        assert_eq!(bundle_root(Path::new("/usr/bin/true")), None);
+        assert_eq!(
+            old_bundle_path(Path::new("/Applications/Atramentum.app")),
+            PathBuf::from("/Applications/Atramentum.app.old")
+        );
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn install_swaps_the_bundle_and_keeps_it_executable() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = std::env::temp_dir().join(format!("nr-upd-bundle-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let apps = dir.join("Applications");
+        let exe = make_bundle(&apps, b"old");
+        // Leftover from an older update.
+        std::fs::create_dir_all(apps.join("Atramentum.app.old").join("junk")).unwrap();
+        let zip = dir.join("p.zip");
+        let sha = make_bundle_package(&zip, b"new");
+
+        install_package(&zip, &sha, &exe).unwrap();
+
+        let new_exe = apps.join("Atramentum.app/Contents/MacOS/atramentum");
+        assert_eq!(std::fs::read(&new_exe).unwrap(), b"new");
+        assert!(
+            std::fs::metadata(&new_exe).unwrap().permissions().mode() & 0o111 != 0,
+            "the new executable must keep its execute bits"
+        );
+        assert!(apps.join("Atramentum.app/Contents/Info.plist").is_file());
+        // The old bundle is parked until the next launch removes it.
+        assert_eq!(
+            std::fs::read(apps.join("Atramentum.app.old/Contents/MacOS/atramentum")).unwrap(),
+            b"old"
+        );
+        assert!(!apps.join(".atramentum-update").exists());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn install_leaves_the_bundle_alone_on_a_bad_package() {
+        let dir = std::env::temp_dir().join(format!("nr-upd-badbundle-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let apps = dir.join("Applications");
+        let exe = make_bundle(&apps, b"old");
+        let zip = dir.join("p.zip");
+
+        // Wrong checksum.
+        make_bundle_package(&zip, b"new");
+        assert!(install_package(&zip, &"0".repeat(64), &exe).is_err());
+
+        // Valid zip that doesn't contain the bundle.
+        {
+            let mut w = zip::ZipWriter::new(File::create(&zip).unwrap());
+            w.start_file("readme.txt", zip::write::SimpleFileOptions::default())
+                .unwrap();
+            w.write_all(b"x").unwrap();
+            w.finish().unwrap();
+        }
+        let sha = hex(&Sha256::digest(std::fs::read(&zip).unwrap()));
+        assert!(install_package(&zip, &sha, &exe).is_err());
+
+        assert_eq!(std::fs::read(&exe).unwrap(), b"old");
+        assert!(!apps.join("Atramentum.app.old").exists());
+        assert!(!apps.join(".atramentum-update").exists());
         let _ = std::fs::remove_dir_all(&dir);
     }
 
@@ -892,6 +1238,7 @@ mod tests {
         assert!(result.is_ok(), "{result:?}");
     }
 
+    #[cfg(not(target_os = "macos"))]
     #[test]
     fn old_exe_name() {
         assert_eq!(

@@ -156,7 +156,11 @@ impl AtramentumApp {
         let (version, hint) = match &self.update.phase {
             Phase::Ready(staged) => (
                 &staged.release.version,
-                "Windows will ask for permission to update the program folder.",
+                if cfg!(target_os = "macos") {
+                    "macOS will ask for permission to update the app folder."
+                } else {
+                    "Windows will ask for permission to update the program folder."
+                },
             ),
             Phase::Installed(version) => (
                 version,

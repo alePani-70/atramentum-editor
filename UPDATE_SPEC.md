@@ -23,7 +23,10 @@ opt out of background installs (then it asks first) or of automatic checks.
 - Release contract (enforced by the release checklist, §7):
   - tag = `v` + workspace `version` in `Cargo.toml` (e.g. `v0.4.0`);
   - asset `atramentum-windows.zip` (exe + `Doc/`, as produced by `package.bat`);
-  - asset `atramentum-windows.zip.sha256` (hex digest, one line).
+  - asset `atramentum-windows.zip.sha256` (hex digest, one line);
+  - macOS: `atramentum-macos.zip` (the `Atramentum.app` bundle, as produced by
+    `package-macos.sh`) and `atramentum-macos.zip.sha256`. The updater picks the
+    pair for the running platform.
 
 ## 2. Version comparison
 
@@ -85,6 +88,20 @@ An egui modal window, "Update available":
 5. **Next launch:** delete `atramentum.exe.old`. With `--post-update`, show the toast
    "Updated to X" and delete the staging folder.
 
+### macOS differences
+
+- Step 3 replaces the whole bundle, not a single file: extract to
+  `<bundle folder>/.atramentum-update/`, drop the `._*` AppleDouble files `ditto`
+  stores extended attributes in, re-sign ad-hoc (`codesign --force --deep --sign -`,
+  the release bundle is ad-hoc signed too), then rename `Atramentum.app` to
+  `Atramentum.app.old` and move the new one into place (rollback on failure). A
+  running bundle can be renamed and deleted freely.
+- Step 4 restarts with `open -n <bundle> --args --post-update=<old version>`, so the
+  new app starts through LaunchServices with the usual argv.
+- Step 5 removes `Atramentum.app.old` instead of a file.
+- No elevation path: `/Applications` is writable for admin users; anywhere else the
+  folder must be writable or the install fails with a clear message.
+
 **No write access** (probed by creating a file in the exe's folder): step 3 waits until the
 user clicks **Restart to update**, so that the UAC prompt never appears unasked. The version
 is stored in `pending_version`, so it's offered again at every start. The editor then runs
@@ -113,6 +130,8 @@ Declining the prompt leaves everything as it was.
 - `package.bat`: after zipping, write the hash:
   `certutil -hashfile atramentum-windows.zip SHA256` (lowercase hex, no newline) → `atramentum-windows.zip.sha256`
 - Publish: `gh release create vX.Y.Z atramentum-windows.zip atramentum-windows.zip.sha256 --notes-file ...`
+- macOS: `./package-macos.sh` writes `atramentum-macos.zip` + `.sha256` in the repo
+  root. Attach both to the same release.
 - Checklist: bump `Cargo.toml` version → build → package → tag must equal version.
 
 ## 8. Testing
@@ -120,6 +139,9 @@ Declining the prompt leaves everything as it was.
 - **Unit** (no network): version comparison (`0.3.0` vs `v0.4.0`, `v0.10.0`, garbage tags,
   skipped version), asset selection from a fixture `releases/latest` JSON,
   checksum parsing, and the zip path-traversal guard.
+- **macOS:** unit tests cover the bundle swap, the execute bits and the rollback;
+  `install_from_a_real_ditto_package` (ignored) swaps a real `package-macos.sh` zip
+  and runs `codesign --verify` on the result.
 - **Manual:** build locally with `version = "0.0.1"`, run from a scratch folder, and confirm
   you get prompt → download → swap → restart → toast, and that `.old` gets cleaned up.
   Repeat from `C:\Program Files` (UAC prompt: accept and decline) and with a corrupted `.sha256`
