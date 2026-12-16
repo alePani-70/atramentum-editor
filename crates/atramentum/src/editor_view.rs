@@ -127,8 +127,22 @@ impl AtramentumApp {
             )
         };
 
+        // Same hover tint the tabs' close button uses: 30% brighter fill.
+        let hover_tint = |c: egui::Color32| {
+            let [r, g, b, a] = c.to_array();
+            egui::Color32::from_rgba_unmultiplied(
+                ((r as u16 * 13) / 10).min(255) as u8,
+                ((g as u16 * 13) / 10).min(255) as u8,
+                ((b as u16 * 13) / 10).min(255) as u8,
+                a,
+            )
+        };
+
         ui.horizontal(|ui| {
             ui.spacing_mut().item_spacing = egui::vec2(0.0, 0.0);
+            // Top of the tab row, so the new-tab button lines up with the tabs
+            // however many of them there are.
+            let row_top = ui.cursor().top();
 
             // Render tabs
             let active_id = self.active_doc;
@@ -198,17 +212,7 @@ impl AtramentumApp {
                             egui::vec2(20.0, tab_height - 2.0),
                         );
                         let close_hovered = ui.rect_contains_pointer(close_rect);
-                        let close_bg = if close_hovered {
-                            let [r, g, b, a] = bg.to_array();
-                            egui::Color32::from_rgba_unmultiplied(
-                                ((r as u16 * 13) / 10).min(255) as u8,
-                                ((g as u16 * 13) / 10).min(255) as u8,
-                                ((b as u16 * 13) / 10).min(255) as u8,
-                                a,
-                            )
-                        } else {
-                            bg
-                        };
+                        let close_bg = if close_hovered { hover_tint(bg) } else { bg };
                         let close_response = ui.add(
                             egui::Button::new(close_text)
                                 .fill(close_bg)
@@ -315,15 +319,37 @@ impl AtramentumApp {
                 }
             }
 
-            // New tab button
-            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                if ui
-                    .add(egui::Button::new(egui::RichText::new("+").size(16.0)).frame(false))
-                    .clicked()
-                {
-                    self.new_document();
-                }
-            });
+            // New tab button: same footprint, border, background and hover
+            // tint as the tabs' close button (it used to be a bare 16 px "+"
+            // with no frame, too small to hit and easy to miss), pinned to
+            // the right edge of the bar.
+            let new_size = egui::vec2(20.0, tab_height - 2.0);
+            let new_rect = egui::Rect::from_min_size(
+                egui::pos2(ui.max_rect().right() - new_size.x, row_top),
+                new_size,
+            );
+            let new_hovered = ui.rect_contains_pointer(new_rect);
+            let new_bg = if new_hovered {
+                hover_tint(tab_inactive_bg)
+            } else {
+                tab_inactive_bg
+            };
+            let new_response = ui.put(
+                new_rect,
+                egui::Button::new(egui::RichText::new("+").color(tab_inactive_fg).size(14.0))
+                    .fill(new_bg)
+                    .stroke(egui::Stroke::new(1.0_f32, sep))
+                    .rounding(egui::Rounding {
+                        nw: 0.0,
+                        ne: 4.0,
+                        sw: 0.0,
+                        se: 0.0,
+                    }),
+            );
+            if new_response.clicked() {
+                self.new_document();
+            }
+            let _ = new_response.on_hover_text("New tab (Ctrl+N)");
         });
 
         self.show_tab_context_menu(ui);
@@ -1628,6 +1654,94 @@ mod tests {
             texts.iter().any(|t| t.contains("Copy Path"))
                 && texts.iter().any(|t| t.contains("Open Terminal Here")),
             "tab context menu did not open; painted text: {texts:?}"
+        );
+    }
+
+    #[test]
+    fn new_tab_button_is_tab_sized_hoverable_and_clickable() {
+        let ctx = egui::Context::default();
+        let mut app = crate::app::AtramentumApp::new_with_ctx(&ctx, vec![], None);
+        app.new_document();
+        let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(800.0, 600.0));
+        let run = |app: &mut crate::app::AtramentumApp,
+                   ctx: &egui::Context,
+                   events: Vec<egui::Event>,
+                   time: f64|
+         -> egui::FullOutput {
+            let frame = app.tab_bar_frame();
+            ctx.run(
+                egui::RawInput {
+                    screen_rect: Some(screen),
+                    time: Some(time),
+                    events,
+                    ..Default::default()
+                },
+                |ctx| {
+                    app.menu_bar(ctx);
+                    egui::TopBottomPanel::top("tab_bar")
+                        .exact_height(30.0)
+                        .frame(frame)
+                        .show(ctx, |ui| app.tab_bar_content(ui));
+                },
+            )
+        };
+        // The new-tab button must be the same 20x28 framed button as the tab
+        // close button, pinned to the right edge.
+        // egui grows a button by a pixel per side while hovered, so accept
+        // 20x28 idle and 22x30 hovered; both hug the right edge.
+        let find_plus = |out: &egui::FullOutput| -> Option<(egui::Rect, egui::Color32)> {
+            for cs in &out.shapes {
+                if let egui::epaint::Shape::Rect(r) = &cs.shape {
+                    let w = r.rect.width();
+                    let h = r.rect.height();
+                    if (19.5..=22.5).contains(&w)
+                        && (27.5..=30.5).contains(&h)
+                        && r.rect.right() > screen.right() - 6.0
+                    {
+                        return Some((r.rect, r.fill));
+                    }
+                }
+            }
+            None
+        };
+        let out = run(&mut app, &ctx, vec![], 0.0);
+        let (plus_rect, idle_fill) =
+            find_plus(&out).expect("new-tab button must be a 20x28 framed button on the right");
+        let center = plus_rect.center();
+
+        let out = run(&mut app, &ctx, vec![egui::Event::PointerMoved(center)], 0.1);
+        let (_, hover_fill) = find_plus(&out).expect("button still painted while hovered");
+        let lum = |c: egui::Color32| c.r() as u32 + c.g() as u32 + c.b() as u32;
+        assert!(
+            lum(hover_fill) > lum(idle_fill),
+            "hover should tint the button like the close button: {idle_fill:?} -> {hover_fill:?}"
+        );
+
+        let before = app.documents.len();
+        let _ = run(
+            &mut app,
+            &ctx,
+            vec![
+                egui::Event::PointerButton {
+                    pos: center,
+                    button: egui::PointerButton::Primary,
+                    pressed: true,
+                    modifiers: Default::default(),
+                },
+                egui::Event::PointerButton {
+                    pos: center,
+                    button: egui::PointerButton::Primary,
+                    pressed: false,
+                    modifiers: Default::default(),
+                },
+            ],
+            0.2,
+        );
+        let _ = run(&mut app, &ctx, vec![], 0.3);
+        assert_eq!(
+            app.documents.len(),
+            before + 1,
+            "clicking + should open a new tab"
         );
     }
 
