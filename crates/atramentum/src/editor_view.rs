@@ -168,7 +168,7 @@ impl AtramentumApp {
 
                     // Build tab label with modification indicator
                     let label_text = if is_modified {
-                        format!("{} ●", title)
+                        format!("{} •", title)
                     } else {
                         title.clone()
                     };

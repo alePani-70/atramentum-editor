@@ -1940,6 +1940,27 @@ fn install_fonts(ctx: &egui::Context) {
         }
     }
 
+    #[cfg(target_os = "macos")]
+    {
+        // egui's bundled faces have ⌘ but not ⇧ ⌥ ⌃ ⌫: the system Keyboard
+        // font supplies the modifier symbols the shortcut labels use.
+        let path = std::path::Path::new("/System/Library/Fonts/Keyboard.ttf");
+        match std::fs::read(path) {
+            Ok(bytes) => {
+                tracing::info!("Shortcut glyphs: {}", path.display());
+                fonts
+                    .font_data
+                    .insert("mac_keys".to_owned(), egui::FontData::from_owned(bytes));
+                fonts
+                    .families
+                    .entry(egui::FontFamily::Proportional)
+                    .or_default()
+                    .push("mac_keys".to_owned());
+            }
+            Err(_) => tracing::warn!("No macOS Keyboard font at {}", path.display()),
+        }
+    }
+
     // Keep the family registered on every platform so `FontId` never points
     // at a missing family; Hack (the monospace fallback) makes comments
     // upright rather than synthesised when no italic face is installed.
@@ -2295,6 +2316,26 @@ mod tests {
         }
         let (x, y) = (lum(a), lum(b));
         (x.max(y) + 0.05) / (x.min(y) + 0.05)
+    }
+
+    #[test]
+    fn shortcut_modifier_glyphs_are_drawable() {
+        let ctx = egui::Context::default();
+        install_fonts(&ctx);
+        let _ = ctx.run(Default::default(), |_| {});
+        let id = egui::FontId::proportional(13.0);
+        let needed: &[char] = if cfg!(target_os = "macos") {
+            &['⇧', '⌥', '⌃', '⌘']
+        } else {
+            &['⌘']
+        };
+        for ch in needed {
+            assert!(
+                ctx.fonts(|f| f.has_glyph(&id, *ch)),
+                "U+{:04X} {ch:?} has no glyph: shortcut labels would lose it",
+                *ch as u32
+            );
+        }
     }
 
     #[test]
