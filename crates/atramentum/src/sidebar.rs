@@ -311,7 +311,7 @@ impl AtramentumApp {
                     }
 
                     let label_text = if is_modified {
-                        format!("{} ●", title)
+                        format!("{} •", title)
                     } else {
                         title.clone()
                     };
@@ -424,7 +424,7 @@ impl AtramentumApp {
             ui.add_space(depth as f32 * 14.0);
             if entry.is_dir {
                 let is_expanded = expanded.contains(&entry.path);
-                if ui.button(if is_expanded { "▼" } else { "▶" }).clicked() {
+                if ui.button(if is_expanded { "⏷" } else { "▶" }).clicked() {
                     *toggle = Some(entry.path.clone());
                 }
                 let label = ui

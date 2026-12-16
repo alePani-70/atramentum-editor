@@ -99,3 +99,26 @@ fn load_icon(ctx: &egui::Context, name: &str, bytes: &[u8]) -> TextureHandle {
     let color_image = egui::ColorImage::from_rgba_unmultiplied(size, pixels.as_slice());
     ctx.load_texture(name, color_image, Default::default())
 }
+
+#[cfg(test)]
+mod glyph_tests {
+    use eframe::egui::{FontFamily, FontId};
+
+    /// Glyphs the UI paints as icons. The default font stack (Ubuntu-Light +
+    /// NotoEmoji + emoji-icon-font) has NO `▼` (U+25BC), `●` (U+25CF) and
+    /// friends: egui then draws nothing at all, so an icon "sometimes doesn't
+    /// show". Test the real coverage before trusting a character.
+    #[test]
+    fn ui_icon_glyphs_exist_in_the_default_fonts() {
+        let ctx = eframe::egui::Context::default();
+        let _ = ctx.run(Default::default(), |_| {});
+        let id = FontId::new(13.0, FontFamily::Proportional);
+        for ch in ['▶', '⏷', '•', '×'] {
+            assert!(
+                ctx.fonts(|f| f.has_glyph(&id, ch)),
+                "U+{:04X} {ch:?} is not in the default proportional fonts;                  pick another glyph or draw the shape",
+                ch as u32
+            );
+        }
+    }
+}
