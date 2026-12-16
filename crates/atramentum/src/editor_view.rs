@@ -127,8 +127,22 @@ impl AtramentumApp {
             )
         };
 
+        // Same hover tint the tabs' close button uses: 30% brighter fill.
+        let hover_tint = |c: egui::Color32| {
+            let [r, g, b, a] = c.to_array();
+            egui::Color32::from_rgba_unmultiplied(
+                ((r as u16 * 13) / 10).min(255) as u8,
+                ((g as u16 * 13) / 10).min(255) as u8,
+                ((b as u16 * 13) / 10).min(255) as u8,
+                a,
+            )
+        };
+
         ui.horizontal(|ui| {
             ui.spacing_mut().item_spacing = egui::vec2(0.0, 0.0);
+            // Top of the tab row, so the new-tab button lines up with the tabs
+            // however many of them there are.
+            let row_top = ui.cursor().top();
 
             // Render tabs
             let active_id = self.active_doc;
@@ -197,17 +211,7 @@ impl AtramentumApp {
                             egui::vec2(20.0, tab_height - 2.0),
                         );
                         let close_hovered = ui.rect_contains_pointer(close_rect);
-                        let close_bg = if close_hovered {
-                            let [r, g, b, a] = bg.to_array();
-                            egui::Color32::from_rgba_unmultiplied(
-                                ((r as u16 * 13) / 10).min(255) as u8,
-                                ((g as u16 * 13) / 10).min(255) as u8,
-                                ((b as u16 * 13) / 10).min(255) as u8,
-                                a,
-                            )
-                        } else {
-                            bg
-                        };
+                        let close_bg = if close_hovered { hover_tint(bg) } else { bg };
                         let close_response = ui.add(
                             egui::Button::new(close_text)
                                 .fill(close_bg)
@@ -354,15 +358,40 @@ impl AtramentumApp {
                 }
             }
 
-            // New tab button
-            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                if ui
-                    .add(egui::Button::new(egui::RichText::new("+").size(16.0)).frame(false))
-                    .clicked()
-                {
-                    self.new_document();
-                }
-            });
+            // New tab button: same footprint, border, background and hover
+            // tint as the tabs' close button (it used to be a bare 16 px "+"
+            // with no frame, too small to hit and easy to miss), pinned to
+            // the right edge of the bar.
+            let new_size = egui::vec2(20.0, tab_height - 2.0);
+            let new_rect = egui::Rect::from_min_size(
+                egui::pos2(ui.max_rect().right() - new_size.x, row_top),
+                new_size,
+            );
+            let new_hovered = ui.rect_contains_pointer(new_rect);
+            let new_bg = if new_hovered {
+                hover_tint(tab_inactive_bg)
+            } else {
+                tab_inactive_bg
+            };
+            let new_response = ui.put(
+                new_rect,
+                egui::Button::new(egui::RichText::new("+").color(tab_inactive_fg).size(14.0))
+                    .fill(new_bg)
+                    .stroke(egui::Stroke::new(1.0_f32, sep))
+                    .rounding(egui::Rounding {
+                        nw: 0.0,
+                        ne: 4.0,
+                        sw: 0.0,
+                        se: 0.0,
+                    }),
+            );
+            if new_response.clicked() {
+                self.new_document();
+            }
+            let _ = new_response.on_hover_text(&format!(
+                "New tab ({})",
+                crate::platform::shortcut_label("Ctrl+N")
+            ));
         });
     }
 
