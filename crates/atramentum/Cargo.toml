@@ -69,5 +69,8 @@ zip = { version = "2", default-features = false, features = ["deflate"] }
 [target.'cfg(windows)'.dependencies]
 winapi = { version = "0.3", features = ["winuser", "windef", "libloaderapi", "synchapi", "handleapi", "winbase", "winnt", "winerror", "combaseapi", "objbase", "processthreadsapi", "shellapi"] }
 
-[target.'cfg(windows)'.build-dependencies]
+# Build scripts run on the HOST, so a target-gated build-dependency would only
+# exist when building on Windows itself. winres is pure Rust and cross-compiles
+# the .res from any host; build.rs checks CARGO_CFG_TARGET_OS.
+[build-dependencies]
 winres = "0.1"
