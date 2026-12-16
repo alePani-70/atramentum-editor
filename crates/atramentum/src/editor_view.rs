@@ -184,6 +184,7 @@ impl AtramentumApp {
                             }),
                     );
 
+                    let mut tab_secondary_clicked = title_response.secondary_clicked();
                     let mut tab_right = title_response.rect.right();
 
                     if show_close {
@@ -223,6 +224,7 @@ impl AtramentumApp {
                         if close_response.clicked() {
                             self.close_tab(*id);
                         }
+                        tab_secondary_clicked |= close_response.secondary_clicked();
                         tab_right = close_response.rect.right();
                         let _ = close_response.on_hover_text("Close");
                     }
@@ -262,89 +264,31 @@ impl AtramentumApp {
                         Some(path) => display_path(path),
                         None => "Unsaved document".to_string(),
                     };
-                    let title_response = title_response.on_hover_text(hover_text);
 
-                    // Context menu
-                    let _ = title_response.context_menu(|ui| {
-                        if ui.button("Close").clicked() {
-                            self.close_tab(*id);
-                            ui.close_menu();
-                        }
-                        if ui.button("Close Others").clicked() {
-                            let to_close: Vec<_> = self
-                                .tab_order
-                                .iter()
-                                .filter(|&&tid| tid != *id)
-                                .copied()
-                                .collect();
-                            for close_id in to_close {
-                                self.force_close_tab(close_id);
-                            }
-                            ui.close_menu();
-                        }
-                        if ui.button("Close All").clicked() {
-                            self.close_all_tabs();
-                            ui.close_menu();
-                        }
-                        ui.separator();
-                        // Disabled for unsaved documents (no path on disk).
-                        let has_path = full_path.is_some();
-                        if ui
-                            .add_enabled(has_path, egui::Button::new("Copy Path"))
-                            .clicked()
-                        {
-                            if let Some(ref path) = full_path {
-                                let shown = display_path(path);
-                                self.copy_to_clipboard(&shown);
-                                self.set_status(&format!("Copied: {}", shown));
-                            }
-                            ui.close_menu();
-                        }
-                        if ui
-                            .add_enabled(has_path, egui::Button::new("Explore Folder"))
-                            .clicked()
-                        {
-                            if let Some(ref path) = full_path {
-                                open_in_explorer(path);
-                            }
-                            ui.close_menu();
-                        }
-                        if ui
-                            .add_enabled(has_path, egui::Button::new("Open Terminal Here"))
-                            .clicked()
-                        {
-                            if let Some(ref path) = full_path {
-                                open_in_terminal(path);
-                            }
-                            ui.close_menu();
-                        }
-                        if ui
-                            .add_enabled(has_path, egui::Button::new("Open from Directory"))
-                            .clicked()
-                        {
-                            if let Some(ref path) = full_path {
-                                if let Some(dir) = path.parent() {
-                                    if let Some(picked) =
-                                        rfd::FileDialog::new().set_directory(dir).pick_file()
-                                    {
-                                        self.open_file_path(picked);
-                                    }
-                                }
-                            }
-                            ui.close_menu();
-                        }
-                        if ui
-                            .add_enabled(has_path, egui::Button::new("Set as Working Folder"))
-                            .clicked()
-                        {
-                            if let Some(ref path) = full_path {
-                                if let Some(dir) = path.parent().map(|p| p.to_path_buf()) {
-                                    self.open_folder(dir);
-                                }
-                            }
-                            ui.close_menu();
-                        }
-                    });
+                    // Right-click opens the tab menu. Open it on the
+                    // completed click (release) instead of
+                    // `Response::context_menu`: egui 0.24 only opens that
+                    // menu while the button is still down in the same frame,
+                    // so a quick right-click whose press and release arrive
+                    // together is ignored.
+                    if tab_secondary_clicked {
+                        let pos = ui
+                            .input(|i| i.pointer.interact_pos().or_else(|| i.pointer.hover_pos()))
+                            .unwrap_or_else(|| title_response.rect.left_bottom());
+                        self.tab_context_menu = Some(crate::app::TabContextMenu {
+                            doc_id: *id,
+                            pos,
+                            rect: egui::Rect::NOTHING,
+                            just_opened: true,
+                        });
+                        ui.ctx().request_repaint();
+                    }
+
+                    // Keep the full-path tooltip off while the menu is open:
+                    // it is rendered above menus and would cover the items.
+                    if self.tab_context_menu.is_none() {
+                        let _ = title_response.on_hover_text(hover_text);
+                    }
 
                     // Vertical separator between tabs
                     ui.painter().line_segment(
@@ -364,6 +308,141 @@ impl AtramentumApp {
                 }
             });
         });
+
+        self.show_tab_context_menu(ui);
+    }
+
+    /// Draw the open tab right-click menu (see `TabContextMenu`).
+    fn show_tab_context_menu(&mut self, ui: &mut egui::Ui) {
+        let Some(mut menu) = self.tab_context_menu.clone() else {
+            return;
+        };
+        let ctx = ui.ctx().clone();
+        if !self.documents.contains_key(&menu.doc_id) {
+            self.tab_context_menu = None;
+            return;
+        }
+        if ctx.input(|i| i.key_pressed(egui::Key::Escape)) {
+            self.tab_context_menu = None;
+            return;
+        }
+        if !menu.just_opened
+            && ctx.input(|i| i.pointer.any_pressed())
+            && !ctx.input(|i| {
+                i.pointer
+                    .interact_pos()
+                    .map_or(false, |p| menu.rect.contains(p))
+            })
+        {
+            self.tab_context_menu = None;
+            return;
+        }
+        menu.just_opened = false;
+
+        let full_path = self
+            .documents
+            .get(&menu.doc_id)
+            .and_then(|doc| doc.path.clone());
+        let has_path = full_path.is_some();
+        let doc_id = menu.doc_id;
+        let mut close_menu = false;
+
+        let area = egui::Area::new(egui::Id::new("atramentum_tab_context_menu"))
+            .order(egui::Order::Foreground)
+            .fixed_pos(menu.pos)
+            .constrain_to(ctx.screen_rect())
+            .interactable(true)
+            .show(&ctx, |ui| {
+                egui::Frame::menu(ui.style()).show(ui, |ui| {
+                    ui.set_min_width(200.0);
+                    ui.set_max_width(240.0);
+                    ui.with_layout(egui::Layout::top_down_justified(egui::Align::LEFT), |ui| {
+                        if ui.button("Close").clicked() {
+                            self.close_tab(doc_id);
+                            close_menu = true;
+                        }
+                        if ui.button("Close Others").clicked() {
+                            let to_close: Vec<_> = self
+                                .tab_order
+                                .iter()
+                                .filter(|&&tid| tid != doc_id)
+                                .copied()
+                                .collect();
+                            for close_id in to_close {
+                                self.force_close_tab(close_id);
+                            }
+                            close_menu = true;
+                        }
+                        if ui.button("Close All").clicked() {
+                            self.close_all_tabs();
+                            close_menu = true;
+                        }
+                        ui.separator();
+                        if ui
+                            .add_enabled(has_path, egui::Button::new("Copy Path"))
+                            .clicked()
+                        {
+                            if let Some(ref path) = full_path {
+                                let shown = display_path(path);
+                                self.copy_to_clipboard(&shown);
+                                self.set_status(&format!("Copied: {}", shown));
+                            }
+                            close_menu = true;
+                        }
+                        if ui
+                            .add_enabled(has_path, egui::Button::new("Explore Folder"))
+                            .clicked()
+                        {
+                            if let Some(ref path) = full_path {
+                                open_in_explorer(path);
+                            }
+                            close_menu = true;
+                        }
+                        if ui
+                            .add_enabled(has_path, egui::Button::new("Open Terminal Here"))
+                            .clicked()
+                        {
+                            if let Some(ref path) = full_path {
+                                open_in_terminal(path);
+                            }
+                            close_menu = true;
+                        }
+                        if ui
+                            .add_enabled(has_path, egui::Button::new("Open from Directory"))
+                            .clicked()
+                        {
+                            if let Some(ref path) = full_path {
+                                if let Some(dir) = path.parent() {
+                                    if let Some(picked) =
+                                        rfd::FileDialog::new().set_directory(dir).pick_file()
+                                    {
+                                        self.open_file_path(picked);
+                                    }
+                                }
+                            }
+                            close_menu = true;
+                        }
+                        if ui
+                            .add_enabled(has_path, egui::Button::new("Set as Working Folder"))
+                            .clicked()
+                        {
+                            if let Some(ref path) = full_path {
+                                if let Some(dir) = path.parent().map(|p| p.to_path_buf()) {
+                                    self.open_folder(dir);
+                                }
+                            }
+                            close_menu = true;
+                        }
+                    });
+                });
+            });
+
+        menu.rect = area.response.rect;
+        if close_menu {
+            self.tab_context_menu = None;
+        } else {
+            self.tab_context_menu = Some(menu);
+        }
     }
 
     /// Render the main editor area (gutter + text)
@@ -1429,6 +1508,102 @@ mod tests {
         assert_eq!(
             display_path(std::path::Path::new(r"\\?\Volume{guid}\f")),
             r"\\?\Volume{guid}\f"
+        );
+    }
+
+    #[test]
+    fn tab_context_menu_opens_on_right_click() {
+        let ctx = egui::Context::default();
+        let mut app = crate::app::AtramentumApp::new_with_ctx(&ctx, vec![], None);
+        app.new_document();
+        let doc_id = app.active_doc.expect("new document must be active");
+        let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(800.0, 600.0));
+        let title = app.documents.get(&doc_id).unwrap().display_title();
+        let find_title_pos = |out: &egui::FullOutput| -> Option<egui::Pos2> {
+            for cs in &out.shapes {
+                if let egui::epaint::Shape::Text(ts) = &cs.shape {
+                    if ts.galley.text().contains(&title) {
+                        return Some(ts.pos);
+                    }
+                }
+            }
+            None
+        };
+        let run = |app: &mut crate::app::AtramentumApp,
+                   ctx: &egui::Context,
+                   events: Vec<egui::Event>,
+                   time: f64|
+         -> egui::FullOutput {
+            let frame = app.tab_bar_frame();
+            ctx.run(
+                egui::RawInput {
+                    screen_rect: Some(screen),
+                    time: Some(time),
+                    events,
+                    ..Default::default()
+                },
+                |ctx| {
+                    app.menu_bar(ctx);
+                    egui::TopBottomPanel::top("tab_bar")
+                        .exact_height(30.0)
+                        .frame(frame)
+                        .show(ctx, |ui| app.tab_bar_content(ui));
+                    egui::CentralPanel::default().show(ctx, |ui| {
+                        let r = ui.allocate_rect(ui.max_rect(), egui::Sense::click_and_drag());
+                        r.context_menu(|ui| {
+                            ui.label("EDITOR MENU");
+                        });
+                    });
+                },
+            )
+        };
+        let out = run(&mut app, &ctx, vec![], 0.0);
+        let title_pos = find_title_pos(&out).expect("tab title text must be painted");
+        let pos = title_pos + egui::vec2(8.0, 8.0);
+        let _ = run(&mut app, &ctx, vec![egui::Event::PointerMoved(pos)], 0.1);
+        let _ = run(&mut app, &ctx, vec![], 0.6);
+        // A quick right-click: press and release arrive in the same frame,
+        // as they often do on Windows when the app is idle. The menu must
+        // still open (egui 0.24's Response::context_menu ignored these).
+        let _ = run(
+            &mut app,
+            &ctx,
+            vec![
+                egui::Event::PointerButton {
+                    pos,
+                    button: egui::PointerButton::Secondary,
+                    pressed: true,
+                    modifiers: Default::default(),
+                },
+                egui::Event::PointerButton {
+                    pos,
+                    button: egui::PointerButton::Secondary,
+                    pressed: false,
+                    modifiers: Default::default(),
+                },
+            ],
+            0.7,
+        );
+        let out = run(&mut app, &ctx, vec![], 0.8);
+        fn collect_text(shape: &egui::epaint::Shape, out: &mut Vec<String>) {
+            match shape {
+                egui::epaint::Shape::Text(ts) => out.push(ts.galley.text().to_owned()),
+                egui::epaint::Shape::Vec(v) => {
+                    for s in v {
+                        collect_text(s, out);
+                    }
+                }
+                _ => {}
+            }
+        }
+        let mut texts = Vec::new();
+        for cs in &out.shapes {
+            collect_text(&cs.shape, &mut texts);
+        }
+        assert!(
+            texts.iter().any(|t| t.contains("Copy Path"))
+                && texts.iter().any(|t| t.contains("Open Terminal Here")),
+            "tab context menu did not open; painted text: {texts:?}"
         );
     }
 

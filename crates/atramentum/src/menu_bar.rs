@@ -7,7 +7,7 @@ use eframe::egui;
 
 impl AtramentumApp {
     /// Render the top menu bar
-    pub fn menu_bar(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
+    pub fn menu_bar(&mut self, ctx: &egui::Context) {
         egui::TopBottomPanel::top("menu_bar")
             .exact_height(24.0)
             .show(ctx, |ui| {

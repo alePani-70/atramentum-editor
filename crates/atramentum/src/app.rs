@@ -84,6 +84,16 @@ pub struct Toast {
     pub shown_at: std::time::Instant,
 }
 
+/// Open tab right-click menu. Rendered by the app so it opens on clicks
+/// even when the press and release arrive in the same egui frame.
+#[derive(Clone)]
+pub(crate) struct TabContextMenu {
+    pub(crate) doc_id: DocumentId,
+    pub(crate) pos: egui::Pos2,
+    pub(crate) rect: egui::Rect,
+    pub(crate) just_opened: bool,
+}
+
 /// The main application state
 pub struct AtramentumApp {
     /// Open documents by ID
@@ -244,6 +254,8 @@ pub struct AtramentumApp {
     last_file_check: std::time::Instant,
     /// Window focus state last frame (to re-check files when focus is regained)
     window_had_focus: bool,
+    /// Tab context menu (opened by a right-click on a document tab)
+    pub(crate) tab_context_menu: Option<TabContextMenu>,
 }
 
 /// Linear blend of two opaque colors: `t = 0` gives `a`, `t = 1` gives `b`.
@@ -304,7 +316,15 @@ impl AtramentumApp {
         initial_files: Vec<PathBuf>,
         instance_server: Option<crate::single_instance::InstanceServer>,
     ) -> Self {
-        install_fonts(&cc.egui_ctx);
+        Self::new_with_ctx(&cc.egui_ctx, initial_files, instance_server)
+    }
+
+    pub(crate) fn new_with_ctx(
+        egui_ctx: &egui::Context,
+        initial_files: Vec<PathBuf>,
+        instance_server: Option<crate::single_instance::InstanceServer>,
+    ) -> Self {
+        install_fonts(egui_ctx);
         let mut theme_manager = ThemeManager::new();
         let mut config = ConfigManager::new();
         load_user_themes(&mut theme_manager, config.config_dir());
@@ -360,7 +380,7 @@ impl AtramentumApp {
             markdown_preview_visible: false,
             markdown_cache: egui_commonmark::CommonMarkCache::default(),
             markdown_norm_cache: None,
-            icons: Some(Icons::load_embedded(&cc.egui_ctx)),
+            icons: Some(Icons::load_embedded(egui_ctx)),
             opened_folder: None,
             folder_entries: HashMap::new(),
             expanded_folders: HashSet::new(),
@@ -405,6 +425,7 @@ impl AtramentumApp {
             deleted_ignored: HashSet::new(),
             last_file_check: std::time::Instant::now(),
             window_had_focus: true,
+            tab_context_menu: None,
         };
 
         // Create initial empty document
@@ -2049,7 +2070,7 @@ impl AtramentumApp {
     }
 
     /// Build a frame for the tab bar with a clear bottom border
-    fn tab_bar_frame(&self) -> egui::Frame {
+    pub(crate) fn tab_bar_frame(&self) -> egui::Frame {
         let theme = self.theme_manager.active_theme();
         egui::Frame::none()
             .fill(theme.ui_bg_color())
@@ -2079,7 +2100,7 @@ impl eframe::App for AtramentumApp {
         self.apply_theme_style(ctx);
 
         // Render menu bar
-        self.menu_bar(ctx, frame);
+        self.menu_bar(ctx);
 
         // Render toolbar
         if self.toolbar_visible {
