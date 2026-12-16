@@ -184,7 +184,7 @@ impl AtramentumApp {
                             }),
                     );
 
-                    let mut tab_secondary_clicked = title_response.secondary_clicked();
+                    let mut tab_hovered = title_response.hovered();
                     let mut tab_right = title_response.rect.right();
 
                     if show_close {
@@ -224,7 +224,7 @@ impl AtramentumApp {
                         if close_response.clicked() {
                             self.close_tab(*id);
                         }
-                        tab_secondary_clicked |= close_response.secondary_clicked();
+                        tab_hovered |= close_hovered;
                         tab_right = close_response.rect.right();
                         let _ = close_response.on_hover_text("Close");
                     }
@@ -265,16 +265,33 @@ impl AtramentumApp {
                         None => "Unsaved document".to_string(),
                     };
 
-                    // Right-click opens the tab menu. Open it on the
-                    // completed click (release) instead of
-                    // `Response::context_menu`: egui 0.24 only opens that
-                    // menu while the button is still down in the same frame,
-                    // so a quick right-click whose press and release arrive
-                    // together is ignored.
-                    if tab_secondary_clicked {
-                        let pos = ui
-                            .input(|i| i.pointer.interact_pos().or_else(|| i.pointer.hover_pos()))
-                            .unwrap_or_else(|| title_response.rect.left_bottom());
+                    // Right-click opens the tab menu from the raw press
+                    // event, not from egui 0.24's `Response::context_menu`
+                    // (which needs the button still down next frame) nor from
+                    // `secondary_clicked()` (which depends on egui's click
+                    // bookkeeping). This works for quick, long or coalesced
+                    // presses alike.
+                    let secondary_press = if tab_hovered
+                        && !self.tab_context_menu.as_ref().map_or(false, |m| {
+                            m.rect.contains(
+                                ui.input(|i| i.pointer.interact_pos().unwrap_or(egui::Pos2::ZERO)),
+                            )
+                        }) {
+                        ui.input(|i| {
+                            i.events.iter().rev().find_map(|event| match event {
+                                egui::Event::PointerButton {
+                                    pos,
+                                    button: egui::PointerButton::Secondary,
+                                    pressed: true,
+                                    ..
+                                } if tab_rect.contains(*pos) => Some(*pos),
+                                _ => None,
+                            })
+                        })
+                    } else {
+                        None
+                    };
+                    if let Some(pos) = secondary_press {
                         self.tab_context_menu = Some(crate::app::TabContextMenu {
                             doc_id: *id,
                             pos,
@@ -353,6 +370,13 @@ impl AtramentumApp {
             .constrain_to(ctx.screen_rect())
             .interactable(true)
             .show(&ctx, |ui| {
+                // Match egui's own menu-bar popups: flat items that only get
+                // a background while hovered, not every row looking selected.
+                ui.style_mut().spacing.button_padding = egui::vec2(2.0, 0.0);
+                ui.style_mut().visuals.widgets.active.bg_stroke = egui::Stroke::NONE;
+                ui.style_mut().visuals.widgets.hovered.bg_stroke = egui::Stroke::NONE;
+                ui.style_mut().visuals.widgets.inactive.weak_bg_fill = egui::Color32::TRANSPARENT;
+                ui.style_mut().visuals.widgets.inactive.bg_stroke = egui::Stroke::NONE;
                 egui::Frame::menu(ui.style()).show(ui, |ui| {
                     ui.set_min_width(200.0);
                     ui.set_max_width(240.0);
